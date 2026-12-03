@@ -5,7 +5,7 @@ Las credenciales van **solo** en App Review Information → Sign-in required, nu
 
 ## Checklist del dueño antes de enviar
 
-- [ ] Generar el código `APPLEREVIEW` en `/admin/codigos` con acceso completo de **cliente**.
+- [x] Código `APPLEREVIEW` creado (premium_plus, 10 usos, sin vencimiento; 3 dic 2026). Desactivarlo tras la aprobación.
 - [ ] Crear la cuenta demo como **cliente** (no staff: las pantallas de equipo muestran precios internos),
       completar su onboarding y dejar datos de ejemplo (check-ins, racha, Norte) para que nada se vea vacío.
 - [ ] Poner email y contraseña de esa cuenta en App Store Connect → Sign-in. Aquí: `<ver App Store Connect>`.

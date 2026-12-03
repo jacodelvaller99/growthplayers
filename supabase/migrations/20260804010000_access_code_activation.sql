@@ -110,6 +110,7 @@ begin
     when 'polaris'        then 'polaris'
     when 'growthplayers'  then 'growthplayers'
     when 'premium_plus'   then 'premium_plus'
+    when 'full_access'    then 'premium_plus'
     when 'premium'        then 'premium'
     else 'lifeflow_free'
   end;
@@ -131,6 +132,8 @@ begin
 end;
 $$;
 
+-- Supabase concede EXECUTE a anon por defecto en funciones nuevas: se quita.
+revoke all on function public.redeem_access_code_for_user(text) from public, anon;
 grant execute on function public.redeem_access_code_for_user(text) to authenticated;
 
 comment on function public.redeem_access_code_for_user(text) is
