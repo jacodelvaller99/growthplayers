@@ -107,6 +107,20 @@ export async function fetchPeriodSummaries(days: number): Promise<PeriodSummary[
   }
 }
 
+/** Resúmenes de llamadas de venta (plaud_imports kind='sale', solo admin). Degrada a []. */
+export async function fetchSaleCalls(days: number): Promise<{ summary: string }[]> {
+  try {
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const { data } = await supa.from('plaud_imports')
+      .select('plaud_summary').eq('kind', 'sale').gte('recorded_at', since)
+      .order('recorded_at', { ascending: false }).limit(30);
+    return ((data ?? []) as any[]).filter((r) => r.plaud_summary).map((r) => ({ summary: String(r.plaud_summary) }));
+  } catch (e) {
+    logSilentError('admin.fetchSaleCalls', e);
+    return [];
+  }
+}
+
 export interface MemoryDashboardRow {
   user_id: string;
   name: string;

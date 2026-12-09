@@ -14,9 +14,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GoldDivider, PremiumCard, useScreen } from '@/components/polaris';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
-import { fetchPeriodSummaries, fetchUsers, type PeriodSummary } from '@/lib/admin/queries';
+import { fetchPeriodSummaries, fetchSaleCalls, fetchUsers, type PeriodSummary } from '@/lib/admin/queries';
 import type { AdminUser } from '@/lib/admin/types';
-import { BRIEF_MIN_CLIENTS, buildClassBriefPrompt, topicTrend } from '@/lib/memoryLogic';
+import { BRIEF_MIN_CLIENTS, buildClassBriefPrompt, buildObjectionsPrompt, clientBoard, topicTrend } from '@/lib/memoryLogic';
 import { makeMinimalContext } from '@/lib/memorySummarizer';
 import { streamMentorResponse } from '@/lib/mentor';
 import { fetchExecutionDashboard, type ExecutionDashboardRow } from '@/lib/mentorExecution';
@@ -38,12 +38,22 @@ export default function AdminSemanaScreen() {
   const [brief, setBrief] = useState('');
   const [briefBusy, setBriefBusy] = useState(false);
   const [briefError, setBriefError] = useState('');
+  const [sales, setSales] = useState<{ summary: string }[]>([]);
+  const [objections, setObjections] = useState('');
+  const [objBusy, setObjBusy] = useState(false);
+  const [objError, setObjError] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     // Doble ventana: el periodo y el anterior, para ver si un tema sube o baja.
-    const [sums, us, ex] = await Promise.all([fetchPeriodSummaries(days * 2), fetchUsers(), fetchExecutionDashboard()]);
+    const [sums, us, ex, sl] = await Promise.all([
+      fetchPeriodSummaries(days * 2), fetchUsers(), fetchExecutionDashboard(), fetchSaleCalls(days),
+    ]);
     setRows(sums);
+    setSales(sl);
+    setObjections('');
+    setObjError('');
     setUsers(us);
     setExec(ex);
     setBrief('');
@@ -61,7 +71,24 @@ export default function AdminSemanaScreen() {
   const withSession = new Set(current.filter((r) => SESSION_SOURCES.includes(r.source_type)).map((r) => r.user_id));
   const noSession = users.filter((u) =>
     !u.is_admin && !u.is_mentor && !!u.subscription_tier && u.subscription_tier !== 'free' && !withSession.has(u.id));
-  const stuck = exec.filter((e) => e.overdue > 0).sort((a, b) => b.overdue - a.overdue).slice(0, 10);
+  const board = clientBoard(
+    current,
+    Object.fromEntries(users.map((u) => [u.id, u.name])),
+    Object.fromEntries(exec.map((e) => [e.user_id, e.overdue])),
+  );
+
+  const readObjections = async () => {
+    if (objBusy || sales.length === 0) return;
+    setObjBusy(true); setObjections(''); setObjError('');
+    try {
+      let out = '';
+      await streamMentorResponse(makeMinimalContext('Norman'), buildObjectionsPrompt(sales), [], (d) => { out += d; setObjections(out); }, undefined, false);
+      if (!out.trim()) setObjError('La IA no respondió. Inténtalo de nuevo.');
+    } catch {
+      setObjError('No se pudieron leer las llamadas. Inténtalo de nuevo.');
+    }
+    setObjBusy(false);
+  };
 
   const canBrief = clientsInPeriod >= BRIEF_MIN_CLIENTS;
   const go = (id: string) => router.push(`/admin/usuarios/${id}` as never);
@@ -135,6 +162,42 @@ export default function AdminSemanaScreen() {
             ))}
           </PremiumCard>
 
+          <GoldDivider label={`CÓMO ESTÁ CADA CLIENTE (${board.length})`} />
+          <PremiumCard style={s.card}>
+            {board.length === 0 ? <Text style={s.empty}>Nadie tuvo actividad en este periodo.</Text> : board.map((c) => (
+              <View key={c.id}>
+                <Pressable
+                  onPress={() => setOpen(open === c.id ? null : c.id)}
+                  style={s.row}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open === c.id }}
+                  accessibilityLabel={`${c.name}. ${c.topics.join(', ') || 'sin temas'}${c.overdue ? `. ${c.overdue} tareas vencidas` : ''}`}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.rowName}>{c.name}</Text>
+                    <Text style={s.rowSub}>{c.topics.join(' · ') || 'Sin sesión en el periodo'}</Text>
+                  </View>
+                  {c.overdue > 0 && <Text style={s.rowWarn}>{c.overdue} vencidas</Text>}
+                  <MaterialIcons name={open === c.id ? 'expand-less' : 'expand-more'} size={20} color={palette.smoke} />
+                </Pressable>
+                {open === c.id && (
+                  <View style={s.detail}>
+                    <Text style={s.rowSub}>
+                      {c.count} {c.count === 1 ? 'resumen' : 'resúmenes'}{c.lastAt ? ` · último ${c.lastAt.slice(0, 10)}` : ''}
+                    </Text>
+                    {!!c.snippet && <Text style={s.snippet}>{c.snippet}…</Text>}
+                    {c.id.startsWith('plaud:')
+                      ? <Text style={s.rowSub}>Sin cuenta en la app: solo hay lo grabado en Plaud.</Text>
+                      : (
+                        <Pressable onPress={() => go(c.id)} style={s.link} accessibilityRole="button" accessibilityLabel={`Abrir el expediente de ${c.name}`}>
+                          <Text style={s.linkText}>ABRIR EXPEDIENTE</Text>
+                        </Pressable>
+                      )}
+                  </View>
+                )}
+              </View>
+            ))}
+          </PremiumCard>
+
           <GoldDivider label="CLASE DEL LUNES" />
           <PremiumCard style={s.card}>
             {!canBrief && (
@@ -157,15 +220,22 @@ export default function AdminSemanaScreen() {
             {!!brief && <Text style={s.brief} selectable>{brief}</Text>}
           </PremiumCard>
 
-          <GoldDivider label="COMPROMISOS VENCIDOS" />
+          <GoldDivider label={`OBJECIONES EN VENTAS (${sales.length} llamadas)`} />
           <PremiumCard style={s.card}>
-            {stuck.length === 0 ? <Text style={s.empty}>Nadie tiene tareas vencidas.</Text> : stuck.map((e) => (
-              <Pressable key={e.user_id} onPress={() => go(e.user_id)} style={s.row} accessibilityRole="button" accessibilityLabel={`${e.name}, ${e.overdue} tareas vencidas. Ver cliente`}>
-                <Text style={s.rowName}>{e.name}</Text>
-                <Text style={s.rowMetric}>{e.overdue}</Text>
-                <MaterialIcons name="chevron-right" size={20} color={palette.smoke} />
-              </Pressable>
-            ))}
+            {sales.length === 0 && <Text style={s.empty}>No hay llamadas de venta en este periodo. Prueba con AÑO.</Text>}
+            <Pressable
+              style={[s.btn, (sales.length === 0 || objBusy) && { opacity: 0.4 }]}
+              onPress={readObjections}
+              disabled={sales.length === 0 || objBusy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: sales.length === 0 || objBusy }}
+              accessibilityLabel="Leer las objeciones de las llamadas de venta">
+              {objBusy && !objections
+                ? <ActivityIndicator size="small" color={palette.ink} />
+                : <Text style={s.btnText}>{objections ? 'LEER DE NUEVO' : 'LEER OBJECIONES'}</Text>}
+            </Pressable>
+            {!!objError && <Text style={s.error}>{objError}</Text>}
+            {!!objections && <Text style={s.brief} selectable>{objections}</Text>}
           </PremiumCard>
 
           <GoldDivider label={`SIN SESIÓN EN ${days} DÍAS (${noSession.length})`} />
@@ -202,6 +272,11 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
   rowName: { ...typography.section, color: palette.ivory, fontSize: 13, flex: 1 },
   rowSub: { ...typography.caption, color: palette.smoke, fontSize: 11 },
+  rowWarn: { ...typography.caption, color: palette.danger, fontSize: 12 },
+  detail: { gap: spacing.sm, paddingBottom: spacing.md },
+  snippet: { ...typography.body, color: palette.ash, fontSize: 13, lineHeight: 20 },
+  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  linkText: { fontFamily: Fonts.display, fontSize: 11, fontWeight: '800', letterSpacing: 1, color: palette.goldText },
   rowMetric: { ...typography.label, color: palette.goldText, fontSize: 14, minWidth: 24, textAlign: 'right', fontVariant: ['tabular-nums'] },
   btn: {
     alignItems: 'center', justifyContent: 'center', backgroundColor: palette.gold,

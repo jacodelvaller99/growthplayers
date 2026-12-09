@@ -309,6 +309,57 @@ export function buildClassBriefPrompt(
   ].join('\n');
 }
 
+// ─── Tablero Semana: una fila por cliente ────────────────────────────────────
+export interface ClientBoardRow {
+  id: string;
+  name: string;
+  /** Resúmenes del periodo (sesiones y chat). */
+  count: number;
+  topics: string[];
+  lastAt: string | null;
+  /** Inicio del resumen más reciente: «en qué anda». */
+  snippet: string;
+  overdue: number;
+}
+
+/** Junta por cliente lo del periodo. Primero quien tiene vencidas, luego lo más reciente. */
+export function clientBoard(
+  summaries: { user_id: string; summary?: string | null; key_topics?: string[] | null; created_at: string }[],
+  names: Record<string, string>,
+  overdue: Record<string, number>,
+): ClientBoardRow[] {
+  const by = new Map<string, typeof summaries>();
+  for (const s of summaries) by.set(s.user_id, [...(by.get(s.user_id) ?? []), s]);
+  for (const id of Object.keys(overdue)) if (overdue[id] > 0 && !by.has(id)) by.set(id, []);
+  return [...by].map(([id, list]) => {
+    const sorted = [...list].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return {
+      id,
+      name: names[id] ?? (id.startsWith('plaud:') ? id.slice(6) : 'Sin nombre'),
+      count: list.length,
+      topics: countSessionTopics(list).slice(0, 3).map((t) => t.topic),
+      lastAt: sorted[0]?.created_at ?? null,
+      snippet: (sorted.find((s) => s.summary)?.summary ?? '').replace(/[#*>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 260),
+      overdue: overdue[id] ?? 0,
+    };
+  }).sort((a, b) => b.overdue - a.overdue || (b.lastAt ?? '').localeCompare(a.lastAt ?? ''));
+}
+
+/** Objeciones de las llamadas de venta: patrones con conteo, sin nombres. */
+export function buildObjectionsPrompt(calls: { summary: string }[]): string {
+  return [
+    'Lee estos resúmenes de llamadas de venta de un programa de mentoría y saca las OBJECIONES.',
+    'Reglas: agrupa por patrón, de la más repetida a la menos. Sin nombres ni empresas.',
+    'Texto plano, sin asteriscos ni markdown. Máximo 6 objeciones. Formato por objeción:',
+    'OBJECIÓN (en N de las llamadas): una frase.',
+    'Qué hay detrás: una frase.',
+    'Cómo se respondió y si funcionó: una frase.',
+    'Al final: DOLORES QUE MÁS SE REPITEN: lista corta.',
+    '',
+    ...calls.slice(0, 15).map((c, i) => `LLAMADA ${i + 1}: ${c.summary.slice(0, 3500)}`),
+  ].join('\n');
+}
+
 // ─── Sesión repartida para el mentor ─────────────────────────────────────────
 export interface SessionDigest {
   summary: string;

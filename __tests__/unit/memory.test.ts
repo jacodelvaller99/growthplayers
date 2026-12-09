@@ -293,3 +293,22 @@ describe('radar de la semana', () => {
     expect(p).toContain('hansel');
   });
 });
+
+describe('clientBoard', () => {
+  it('una fila por cliente: vencidas primero, temas y último resumen', () => {
+    const { clientBoard } = require('@/lib/memoryLogic');
+    const rows = clientBoard(
+      [
+        { user_id: 'a', summary: 'viejo', key_topics: ['Dinero'], created_at: '2026-01-01' },
+        { user_id: 'a', summary: '**nuevo**', key_topics: ['Dinero', 'Duelo y pérdidas'], created_at: '2026-02-01' },
+        { user_id: 'plaud:Diony', summary: 'x', key_topics: [], created_at: '2026-03-01' },
+      ],
+      { a: 'Ana' },
+      { a: 0, b: 4 },
+    );
+    expect(rows.map((r: any) => r.id)).toEqual(['b', 'plaud:Diony', 'a']);
+    expect(rows[0]).toMatchObject({ name: 'Sin nombre', overdue: 4, count: 0 });
+    expect(rows[1].name).toBe('Diony');
+    expect(rows[2]).toMatchObject({ name: 'Ana', snippet: 'nuevo', topics: ['Dinero', 'Duelo y pérdidas'] });
+  });
+});
