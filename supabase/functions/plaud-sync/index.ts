@@ -213,12 +213,23 @@ async function aiComplete(prompt: string): Promise<string> {
   return '';
 }
 
+// Espejo de data/sessionTopics.ts — mantener en sincronía.
+const SESSION_TOPICS = [
+  'Familia y pareja', 'Dinero', 'Cuerpo y energía', 'Propósito e identidad',
+  'Autosabotaje y creencias', 'Sobrecarga y delegación', 'Regulación emocional',
+  'Acuerdos y negociación', 'Espiritualidad y materia', 'Liderazgo y límites',
+  'Distracciones y escapes', 'Duelo y pérdidas',
+];
+
 // Prompts — espejo de lib/memorySummarizer.ts (mismos bloques que parsea el cliente).
 const SUMMARY_INSTRUCTION =
   'Resume la siguiente sesión de mentoría para mi sistema de memoria. Devuelve EXACTAMENTE estos ' +
   'bloques con sus marcadores (sin texto fuera de ellos):\n' +
   '===RESUMEN===\n(2-4 frases: qué se trabajó, decisiones, estado)\n' +
   '===TEMAS===\n- tema\n- tema\n' +
+  '===CATEGORIAS===
+- de 1 a 3 de ESTA lista exacta, la principal primero: ' + SESSION_TOPICS.join(' | ') + '
+' +
   '===COMPROMISOS===\n- lo que el operador dijo que haría (verbo + plazo si lo hay)\n' +
   '===PREGUNTAS===\n- preguntas o asuntos sin resolver\n' +
   '===TONO===\n(una línea: estado emocional dominante)\n' +
@@ -268,7 +279,12 @@ async function processImport(imp: any, userId: string): Promise<void> {
     if (!out) throw new Error('IA no disponible (ai-proxy sin proveedores)');
 
     const summary = extractSection(out, 'RESUMEN').slice(0, 4000);
-    const keyTopics = splitList(extractSection(out, 'TEMAS'));
+    const fixed = [...new Set(
+      splitList(extractSection(out, 'CATEGORIAS'))
+        .map((c: string) => SESSION_TOPICS.find((t) => normalizeName(t) === normalizeName(c)))
+        .filter(Boolean) as string[],
+    )].slice(0, 3);
+    const keyTopics = [...fixed, ...splitList(extractSection(out, 'TEMAS')).filter((t: string) => !fixed.includes(t))];
     const commitments = splitList(extractSection(out, 'COMPROMISOS'));
     const questions = splitList(extractSection(out, 'PREGUNTAS'));
     const tone = extractSection(out, 'TONO').split('\n')[0]?.trim() ?? '';
