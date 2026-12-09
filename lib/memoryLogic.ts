@@ -356,7 +356,9 @@ export function buildObjectionsPrompt(calls: { summary: string }[]): string {
     'Cómo se respondió y si funcionó: una frase.',
     'Al final: DOLORES QUE MÁS SE REPITEN: lista corta.',
     '',
-    ...calls.slice(0, 15).map((c, i) => `LLAMADA ${i + 1}: ${c.summary.slice(0, 3500)}`),
+    // ponytail: el proxy de IA corta en 64 KB con el prompt de sistema incluido; 30.000 caracteres
+    // repartidos entre las llamadas. Si hay muchas, resumir cada una antes en vez de recortar.
+    ...calls.slice(0, 15).map((c, i) => `LLAMADA ${i + 1}: ${c.summary.slice(0, Math.floor(30000 / Math.min(calls.length, 15)))}`),
   ].join('\n');
 }
 
