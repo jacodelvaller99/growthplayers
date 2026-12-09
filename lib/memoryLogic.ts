@@ -293,7 +293,7 @@ export function buildClassBriefPrompt(
     '- Habla de PATRONES que aparecen en varios clientes. Nunca cuentes el caso de una persona.',
     '- Cero nombres, empresas, ciudades, cifras, oficios o detalles que permitan reconocer a alguien.',
     '- Los ejemplos son compuestos e inventados a partir del patrón, y lo dices así.',
-    '- Español, concreto, sin relleno. Sin saludo ni despedida.',
+    '- Español, concreto, sin relleno. Sin saludo ni despedida. Texto plano: sin asteriscos ni markdown.',
     'Formato exacto:',
     'TEMA DE LA SEMANA: (una frase)',
     'POR QUÉ ESTE TEMA: (2 frases con los conteos)',
