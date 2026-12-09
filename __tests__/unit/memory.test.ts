@@ -5,12 +5,14 @@
  */
 import {
   assembleMentorMemory,
+  buildClassBriefPrompt,
   clientSafeProfile,
   countSessionTopics,
   heroOriginSummary,
   matchSessionTopics,
   mergeMemoryProfile,
   parseSummaryBlocks,
+  topicTrend,
   transformationGoalFromOrigin,
   type HeroOrigin,
   type MemoryProfile,
@@ -269,5 +271,25 @@ describe('temas fijos de sesión', () => {
       { key_topics: ['Familia y pareja', 'Dinero'] },
       { key_topics: null },
     ])).toEqual([{ topic: 'Dinero', count: 2 }, { topic: 'Familia y pareja', count: 1 }]);
+  });
+});
+
+describe('radar de la semana', () => {
+  it('topicTrend compara contra el periodo anterior', () => {
+    expect(topicTrend(
+      [{ key_topics: ['Dinero'] }, { key_topics: ['Dinero', 'Duelo y pérdidas'] }],
+      [{ key_topics: ['Dinero'] }],
+    )).toEqual([{ topic: 'Dinero', count: 2, prev: 1 }, { topic: 'Duelo y pérdidas', count: 1, prev: 0 }]);
+  });
+
+  it('el brief nunca lleva el nombre del cliente', () => {
+    const p = buildClassBriefPrompt(
+      [{ summary: 'Hans habló con Pérez de su socio. hansel no se toca.', key_topics: ['Dinero'], emotional_tone: 'Hans ansioso' }],
+      ['Hans Wagner', 'Sebastian Perez'],
+      [{ topic: 'Dinero', count: 1, prev: 0 }],
+    );
+    expect(p).not.toMatch(/Hans(?!el)|Pérez|Wagner/);
+    expect(p).toContain('el cliente habló con el cliente');
+    expect(p).toContain('hansel');
   });
 });

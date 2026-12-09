@@ -67,6 +67,31 @@ export async function fetchUserMemory(userId: string): Promise<UserMemoryBundle>
   return { profile, summaries, briefing, notes };
 }
 
+export interface PeriodSummary {
+  user_id: string;
+  source_type: string;
+  summary: string | null;
+  key_topics: string[] | null;
+  emotional_tone: string | null;
+  created_at: string;
+}
+
+/** Resúmenes de TODOS los clientes en los últimos `days` días (RLS admin). Degrada a []. */
+export async function fetchPeriodSummaries(days: number): Promise<PeriodSummary[]> {
+  try {
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const { data } = await mem.summaries()
+      .select('user_id,source_type,summary,key_topics,emotional_tone,created_at')
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(600);
+    return (data ?? []) as PeriodSummary[];
+  } catch (e) {
+    logSilentError('admin.fetchPeriodSummaries', e);
+    return [];
+  }
+}
+
 export interface MemoryDashboardRow {
   user_id: string;
   name: string;

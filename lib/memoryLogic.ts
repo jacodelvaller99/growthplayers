@@ -255,6 +255,60 @@ export function countSessionTopics(
   return [...n].map(([topic, count]) => ({ topic, count })).sort((a, b) => b.count - a.count);
 }
 
+/** Temas del periodo contra el periodo anterior (mismo largo), de mayor a menor. */
+export function topicTrend(
+  current: { key_topics?: string[] | null }[],
+  previous: { key_topics?: string[] | null }[],
+): { topic: SessionTopic; count: number; prev: number }[] {
+  const prev = new Map(countSessionTopics(previous).map((t) => [t.topic, t.count]));
+  return countSessionTopics(current).map((t) => ({ ...t, prev: prev.get(t.topic) ?? 0 }));
+}
+
+/** Con menos clientes, un ejemplo de la clase deja reconocer a alguien. */
+export const BRIEF_MIN_CLIENTS = 3;
+
+/**
+ * Prompt del brief de la clase del lunes. Los resúmenes viajan SIN el nombre del
+ * cliente (se tachan las palabras de 4+ letras de cada nombre) y la instrucción
+ * pide patrones, no casos.
+ * ponytail: tacha por palabra del nombre; empresas/ciudades quedan a cargo de la
+ * instrucción al modelo. Lista de términos por cliente si llega a filtrarse algo.
+ */
+export function buildClassBriefPrompt(
+  summaries: { summary?: string | null; key_topics?: string[] | null; emotional_tone?: string | null }[],
+  clientNames: string[],
+  trend: { topic: string; count: number; prev: number }[],
+): string {
+  const words = [...new Set(clientNames.flatMap((n) => n.split(/\s+/)).filter((w) => w.length >= 4))]
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    // Sin tildes en el nombre de la cuenta, con tildes en el resumen (o al revés): tacha ambos.
+    .map((w) => fold(w).replace(/[aeioun]/g, (c) => ({ a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' })[c] ?? c));
+  const scrub = (t: string) => (words.length ? t.replace(new RegExp(`(?<![\\p{L}])(${words.join('|')})(?![\\p{L}])`, 'giu'), 'el cliente') : t);
+  const lines = summaries.slice(0, 40).map((s, i) =>
+    `${i + 1}. [${(s.key_topics ?? []).slice(0, 3).join(', ')}] ${scrub(s.summary ?? '').slice(0, 600)}` +
+    (s.emotional_tone ? ` (tono: ${scrub(s.emotional_tone)})` : ''));
+  return [
+    'Prepara el BRIEF de la clase grupal de mentalidad del lunes para el mentor que la dicta.',
+    'Base: los resúmenes de las sesiones individuales del periodo (abajo). Reglas inviolables:',
+    '- Habla de PATRONES que aparecen en varios clientes. Nunca cuentes el caso de una persona.',
+    '- Cero nombres, empresas, ciudades, cifras, oficios o detalles que permitan reconocer a alguien.',
+    '- Los ejemplos son compuestos e inventados a partir del patrón, y lo dices así.',
+    '- Español, concreto, sin relleno. Sin saludo ni despedida.',
+    'Formato exacto:',
+    'TEMA DE LA SEMANA: (una frase)',
+    'POR QUÉ ESTE TEMA: (2 frases con los conteos)',
+    'TRES IDEAS PARA ENSEÑAR: (lista)',
+    'DOS EJEMPLOS COMPUESTOS: (lista)',
+    'PREGUNTA PARA ABRIR LA CLASE: (una)',
+    'EJERCICIO PARA LA SEMANA: (uno, accionable)',
+    '',
+    `CONTEO DE TEMAS: ${trend.map((t) => `${t.topic} ${t.count} (antes ${t.prev})`).join('; ') || 'sin temas fijos'}`,
+    '',
+    'RESÚMENES:',
+    ...lines,
+  ].join('\n');
+}
+
 // ─── Sesión repartida para el mentor ─────────────────────────────────────────
 export interface SessionDigest {
   summary: string;
