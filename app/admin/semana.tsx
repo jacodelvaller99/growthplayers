@@ -22,7 +22,7 @@ import { streamMentorResponse } from '@/lib/mentor';
 import { fetchExecutionDashboard, type ExecutionDashboardRow } from '@/lib/mentorExecution';
 
 const DAY = 86_400_000;
-const PERIODS = [{ days: 7, label: 'SEMANA' }, { days: 30, label: 'MES' }] as const;
+const PERIODS = [{ days: 7, label: 'SEMANA' }, { days: 30, label: 'MES' }, { days: 365, label: 'AÑO' }] as const;
 const SESSION_SOURCES = ['plaud', 'mentorship'];
 
 export default function AdminSemanaScreen() {
