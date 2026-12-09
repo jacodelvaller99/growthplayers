@@ -15,6 +15,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,6 +25,9 @@ import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { showAlert } from '@/lib/confirm';
 import { fetchUsers } from '@/lib/admin/queries';
 import type { AdminUser } from '@/lib/admin/types';
+import type { ParsedSummary } from '@/lib/memoryLogic';
+import { makeMinimalContext, summarizeConversation, updateProfileFromSummary } from '@/lib/memorySummarizer';
+import { suggestTasksFromCommitments } from '@/lib/mentorExecution';
 import {
   assignPlaudImport,
   fetchPlaudImports,
@@ -158,6 +162,144 @@ const qr = StyleSheet.create({
   cancelText: { ...typography.caption, color: palette.smoke },
 });
 
+// ─── Cargar una sesión a mano (cliente + fecha real + texto) ───────────────────
+// ponytail: una sesión por vez y sin edición previa al guardado; el formulario
+// queda abierto con el mismo cliente para cargar la siguiente. Lote real cuando
+// plaud-sync tenga credencial.
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+function ManualLoad({ users, onCreateClient }: { users: AdminUser[]; onCreateClient: () => void }) {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [date, setDate] = useState(todayIso());
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ name: string; date: string; parsed: ParsedSummary } | null>(null);
+
+  const user = users.find((u) => u.id === userId);
+  const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date)) && date <= todayIso();
+  const ready = !!user && dateOk && text.trim().length > 0 && !busy;
+
+  const process = async () => {
+    if (!ready || !user) return;
+    setBusy(true); setError(''); setResult(null);
+    const ctx = makeMinimalContext(user.name);
+    const parsed = await summarizeConversation(
+      user.id, ctx, [{ role: 'user', text: text.trim() }], 'plaud', undefined, `${date}T12:00:00Z`,
+    );
+    if (!parsed) {
+      setError('No se pudo guardar la sesión. El texto sigue aquí: inténtalo de nuevo.');
+    } else {
+      await updateProfileFromSummary(user.id, ctx, parsed);
+      await suggestTasksFromCommitments(user.id, parsed.commitments);
+      setResult({ name: user.name, date, parsed });
+      setText('');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <PremiumCard style={ml.card}>
+      <Text style={ml.title}>CARGAR UNA SESIÓN</Text>
+
+      <Text style={ml.label}>CLIENTE</Text>
+      <View style={qr.pickerGrid}>
+        {users.map((u) => (
+          <Pressable
+            key={u.id}
+            style={[qr.userChip, u.id === userId && ml.chipOn]}
+            onPress={() => setUserId(u.id)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: u.id === userId }}
+            accessibilityLabel={`Sesión de ${u.name}`}>
+            <Text style={[qr.userChipText, u.id === userId && ml.chipOnText]}>{u.name}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Pressable onPress={onCreateClient} style={ml.link} accessibilityRole="button" accessibilityLabel="Crear un cliente nuevo">
+        <Text style={ml.linkText}>¿No está en la lista? Crear cliente</Text>
+      </Pressable>
+
+      <Text style={ml.label}>FECHA DE LA SESIÓN</Text>
+      <TextInput
+        value={date}
+        onChangeText={setDate}
+        placeholder="AAAA-MM-DD"
+        placeholderTextColor={palette.smoke}
+        style={ml.dateInput}
+        accessibilityLabel="Fecha de la sesión, año mes día"
+      />
+      {!dateOk && <Text style={styles.errorText}>Usa el formato AAAA-MM-DD y una fecha que ya pasó.</Text>}
+
+      <Text style={ml.label}>TRANSCRIPCIÓN O RESUMEN</Text>
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        placeholder="Pega aquí lo que dio Plaud, Zoom o tus notas…"
+        placeholderTextColor={palette.smoke}
+        style={ml.textInput}
+        multiline
+        textAlignVertical="top"
+        accessibilityLabel="Transcripción o resumen de la sesión"
+      />
+
+      {!!error && <Text style={styles.errorText}>{error}</Text>}
+
+      <Pressable
+        style={[styles.syncBtn, { marginTop: 0 }, !ready && { opacity: 0.4 }]}
+        onPress={process}
+        disabled={!ready}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: !ready }}
+        accessibilityLabel="Cargar sesión">
+        {busy
+          ? <ActivityIndicator size="small" color={palette.ink} />
+          : <Text style={styles.syncText}>CARGAR SESIÓN</Text>}
+      </Pressable>
+
+      {result && (
+        <View style={ml.result}>
+          <Text style={ml.resultHead}>GUARDADA · {result.name} · {result.date}</Text>
+          {!!result.parsed.summary && <Text style={qr.summary}>{result.parsed.summary}</Text>}
+          {result.parsed.key_topics.length > 0 && (
+            <Text style={ml.resultLine}>Temas: {result.parsed.key_topics.slice(0, 3).join(' · ')}</Text>
+          )}
+          {!!result.parsed.emotional_tone && <Text style={ml.resultLine}>Cómo llegó: {result.parsed.emotional_tone}</Text>}
+          {result.parsed.commitments.length > 0 && (
+            <View style={{ gap: 4 }}>
+              <Text style={ml.resultLine}>Tareas propuestas para aprobar ({result.parsed.commitments.length}):</Text>
+              {result.parsed.commitments.map((c, i) => (
+                <Text key={i} style={qr.summary}>— {c}</Text>
+              ))}
+            </View>
+          )}
+        </View>
+      )}
+    </PremiumCard>
+  );
+}
+
+const ml = StyleSheet.create({
+  card: { gap: spacing.sm, marginBottom: spacing.md },
+  title: { ...typography.section, color: palette.ivory, fontSize: 13 },
+  label: { ...typography.label, color: palette.goldText, fontSize: 11, letterSpacing: 1.2, marginTop: spacing.sm },
+  chipOn: { backgroundColor: palette.gold, borderColor: palette.gold },
+  chipOnText: { color: palette.ink },
+  link: { minHeight: 44, justifyContent: 'center' },
+  linkText: { ...typography.caption, color: palette.goldText, fontSize: 12 },
+  dateInput: {
+    ...typography.body, color: palette.ivory, fontSize: 14, backgroundColor: palette.charcoal,
+    borderRadius: radii.sm, paddingHorizontal: spacing.md, minHeight: 44, maxWidth: 180,
+  },
+  textInput: {
+    ...typography.body, color: palette.ivory, fontSize: 13, backgroundColor: palette.charcoal,
+    borderRadius: radii.sm, padding: spacing.md, minHeight: 140,
+  },
+  result: { gap: spacing.sm, borderTopWidth: 1, borderTopColor: palette.lineGold, paddingTop: spacing.md, marginTop: spacing.sm },
+  resultHead: { ...typography.label, color: palette.success, fontSize: 11, letterSpacing: 1 },
+  resultLine: { ...typography.caption, color: palette.ivory, fontSize: 12 },
+});
+
 // ─── Pantalla ─────────────────────────────────────────────────────────────────
 export default function AdminPlaudScreen() {
   const sc = useScreen();
@@ -222,9 +364,11 @@ export default function AdminPlaudScreen() {
         <Pressable onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Volver">
           <MaterialIcons name="arrow-back" size={22} color={palette.ash} />
         </Pressable>
-        <Text style={styles.title}>GRABACIONES</Text>
+        <Text style={styles.title}>SESIONES</Text>
         <View style={{ width: 40 }} />
       </View>
+
+      <ManualLoad users={users} onCreateClient={() => router.push('/admin/usuarios' as never)} />
 
       {/* Cómo funciona + sincronizar */}
       <PremiumCard style={styles.infoCard}>

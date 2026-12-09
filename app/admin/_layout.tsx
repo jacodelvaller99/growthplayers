@@ -69,7 +69,7 @@ const NAV_SECTIONS: NavSection[] = [
       { route: '/admin/biometria',          label: 'Cómo duermen (relojes)' },
       { route: '/admin/memoria',            label: 'Lo que Norman recuerda' },
       { route: '/admin/copilot',            label: 'Pregúntale a la IA' },
-      { route: '/admin/plaud',              label: 'Grabaciones' },
+      { route: '/admin/plaud',              label: 'Sesiones' },
       { route: '/admin/inteligencia',       label: 'Riesgo y compromiso' },
       { route: '/admin/ranking',            label: 'Ranking' },
     ],

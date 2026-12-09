@@ -182,6 +182,8 @@ export async function insertSummary(
       unresolved_questions: row.unresolved_questions ?? [],
       emotional_tone:       row.emotional_tone ?? '',
       suggested_next_focus: row.suggested_next_focus ?? '',
+      // Fecha real de la sesión cuando se carga después (bandeja de sesiones).
+      ...(row.created_at ? { created_at: row.created_at } : {}),
     });
     return !error;
   } catch {

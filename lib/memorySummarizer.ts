@@ -91,6 +91,7 @@ export async function summarizeConversation(
   turns: ConversationTurn[],
   source: SummarySource,
   sourceId?: string,
+  createdAt?: string,
 ): Promise<ParsedSummary | null> {
   if (!userId || turns.length === 0) return null;
   try {
@@ -110,9 +111,10 @@ export async function summarizeConversation(
       user_id: userId,
       source_type: source,
       source_id: sourceId ?? null,
+      ...(createdAt ? { created_at: createdAt } : {}),
       ...parsed,
     };
-    await insertSummary(row);
+    if (!(await insertSummary(row))) return null;
     return parsed;
   } catch {
     return null;
