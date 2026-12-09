@@ -227,9 +227,7 @@ const SUMMARY_INSTRUCTION =
   'bloques con sus marcadores (sin texto fuera de ellos):\n' +
   '===RESUMEN===\n(2-4 frases: qué se trabajó, decisiones, estado)\n' +
   '===TEMAS===\n- tema\n- tema\n' +
-  '===CATEGORIAS===
-- de 1 a 3 de ESTA lista exacta, la principal primero: ' + SESSION_TOPICS.join(' | ') + '
-' +
+  '===CATEGORIAS===\n- de 1 a 3 de ESTA lista exacta, la principal primero: ' + SESSION_TOPICS.join(' | ') + '\n' +
   '===COMPROMISOS===\n- lo que el operador dijo que haría (verbo + plazo si lo hay)\n' +
   '===PREGUNTAS===\n- preguntas o asuntos sin resolver\n' +
   '===TONO===\n(una línea: estado emocional dominante)\n' +
