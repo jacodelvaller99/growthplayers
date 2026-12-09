@@ -70,7 +70,11 @@ export default function AdminSemanaScreen() {
     if (!canBrief || briefBusy) return;
     setBriefBusy(true); setBrief(''); setBriefError('');
     try {
-      const prompt = buildClassBriefPrompt(current, users.map((u) => u.name), trend);
+      const prompt = buildClassBriefPrompt(
+        current,
+        [...users.map((u) => u.name), ...current.filter((r) => r.user_id.startsWith('plaud:')).map((r) => r.user_id.slice(6))],
+        trend,
+      );
       let out = '';
       await streamMentorResponse(makeMinimalContext('Norman'), prompt, [], (d) => { out += d; setBrief(out); }, undefined, false);
       if (!out.trim()) setBriefError('La IA no respondió. Inténtalo de nuevo.');

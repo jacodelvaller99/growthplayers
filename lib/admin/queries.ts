@@ -85,7 +85,24 @@ export async function fetchPeriodSummaries(days: number): Promise<PeriodSummary[
       .gte('created_at', since)
       .order('created_at', { ascending: false })
       .limit(600);
-    return (data ?? []) as PeriodSummary[];
+    // Sesiones de Plaud de clientes sin cuenta: viven en plaud_imports (solo admin).
+    // user_id = 'plaud:<nombre>' para que cuenten como clientes distintos.
+    const { data: loose } = await supa.from('plaud_imports')
+      .select('client_label,plaud_summary,topics,recorded_at')
+      .is('matched_user_id', null).eq('kind', 'session').not('topics', 'is', null)
+      .gte('recorded_at', since).limit(300);
+    const extra: PeriodSummary[] = ((loose ?? []) as any[]).map((r) => ({
+      user_id: `plaud:${r.client_label ?? 'sin nombre'}`,
+      source_type: 'plaud',
+      // Fuera la cabecera de Plaud (fecha, lugar, cliente): el brief solo lee el inicio.
+      summary: String(r.plaud_summary ?? '').replace(/^\s*(>|#)?\s*\**(Fecha|Ubicaci[oó]n|Lugar|Cliente)[^
+]*
+/gim, '').trim(),
+      key_topics: r.topics,
+      emotional_tone: null,
+      created_at: r.recorded_at,
+    }));
+    return [...((data ?? []) as PeriodSummary[]), ...extra];
   } catch (e) {
     logSilentError('admin.fetchPeriodSummaries', e);
     return [];
