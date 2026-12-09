@@ -95,9 +95,7 @@ export async function fetchPeriodSummaries(days: number): Promise<PeriodSummary[
       user_id: `plaud:${r.client_label ?? 'sin nombre'}`,
       source_type: 'plaud',
       // Fuera la cabecera de Plaud (fecha, lugar, cliente): el brief solo lee el inicio.
-      summary: String(r.plaud_summary ?? '').replace(/^\s*(>|#)?\s*\**(Fecha|Ubicaci[oó]n|Lugar|Cliente)[^
-]*
-/gim, '').trim(),
+      summary: String(r.plaud_summary ?? '').replace(/^\s*(>|#)?\s*\**(Fecha|Ubicaci[oó]n|Lugar|Cliente).*$/gim, '').trim(),
       key_topics: r.topics,
       emotional_tone: null,
       created_at: r.recorded_at,
