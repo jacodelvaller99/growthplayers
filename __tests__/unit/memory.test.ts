@@ -312,3 +312,23 @@ describe('clientBoard', () => {
     expect(rows[2]).toMatchObject({ name: 'Ana', snippet: 'nuevo', topics: ['Dinero', 'Duelo y pérdidas'] });
   });
 });
+
+describe('isInternalAccount', () => {
+  it('equipo y cuentas de prueba fuera; clientes dentro', () => {
+    const { isInternalAccount } = require('@/lib/memoryLogic');
+    const inside = [
+      { name: 'Norman', email: 'n@x.com', is_admin: true },
+      { name: 'David Lugo', email: 'd@gmail.com', is_mentor: true },
+      { name: 'Keily', email: 'k@polarisgrowthinstitute.com' },
+      { name: 'QA Fix Test 2', email: 'a@b.com' },
+      { name: 'Juan CarlosQA Tablero', email: 'a@web-library.net' },
+      { name: 'APPLE REVIEW', email: 'a@b.com' },
+      { name: 'testapple', email: 'a@b.com' },
+      { name: 'PRUEBAS FINALES POLARIS', email: 'a@b.com' },
+      { name: '', email: 'a@gmail.com' },
+    ];
+    for (const u of inside) expect([u.name, isInternalAccount(u)]).toEqual([u.name, true]);
+    for (const name of ['Hans Wagner', 'Sebastian Perez', 'Andel Nieto', 'Vanessa', 'Pablito'])
+      expect([name, isInternalAccount({ name, email: 'x@gmail.com' })]).toEqual([name, false]);
+  });
+});

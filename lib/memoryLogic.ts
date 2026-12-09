@@ -322,6 +322,17 @@ export interface ClientBoardRow {
   overdue: number;
 }
 
+/**
+ * Cuenta del equipo o de prueba: no es un cliente y no debe mover el tablero.
+ * ponytail: se reconoce por rol, dominio del correo y nombre; si aparecen más
+ * cuentas de prueba con correo personal, pasar a una marca en profiles.
+ */
+const INTERNAL_DOMAINS = /@(polarisgrowthinstitute\.com|apple\.com|test\.com|pruebas\.com|polaris\.dev|polaris\.com|claude\.com|web-library\.net)$/i;
+const INTERNAL_NAMES = /(^|[^a-záéíóúñ])(qa|test|testapple|prueba|pruebas|apple review|operador)([^a-záéíóúñ]|$)|qa\b/i;
+export function isInternalAccount(u: { name?: string | null; email?: string | null; is_admin?: boolean; is_mentor?: boolean }): boolean {
+  return !!u.is_admin || !!u.is_mentor || INTERNAL_DOMAINS.test(u.email ?? '') || INTERNAL_NAMES.test(u.name ?? '') || !(u.name ?? '').trim();
+}
+
 /** Junta por cliente lo del periodo. Primero quien tiene vencidas, luego lo más reciente. */
 export function clientBoard(
   summaries: { user_id: string; summary?: string | null; key_topics?: string[] | null; created_at: string }[],

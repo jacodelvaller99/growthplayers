@@ -16,7 +16,7 @@ import { GoldDivider, PremiumCard, useScreen } from '@/components/polaris';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { fetchPeriodSummaries, fetchSaleCalls, fetchUsers, type PeriodSummary } from '@/lib/admin/queries';
 import type { AdminUser } from '@/lib/admin/types';
-import { BRIEF_MIN_CLIENTS, buildClassBriefPrompt, buildObjectionsPrompt, clientBoard, topicTrend } from '@/lib/memoryLogic';
+import { BRIEF_MIN_CLIENTS, buildClassBriefPrompt, buildObjectionsPrompt, clientBoard, isInternalAccount, topicTrend } from '@/lib/memoryLogic';
 import { makeMinimalContext } from '@/lib/memorySummarizer';
 import { streamMentorResponse } from '@/lib/mentor';
 import { fetchExecutionDashboard, type ExecutionDashboardRow } from '@/lib/mentorExecution';
@@ -50,12 +50,16 @@ export default function AdminSemanaScreen() {
     const [sums, us, ex, sl] = await Promise.all([
       fetchPeriodSummaries(days * 2), fetchUsers(), fetchExecutionDashboard(), fetchSaleCalls(days),
     ]);
-    setRows(sums);
+    // Fuera el equipo y las cuentas de prueba: el tablero es de clientes.
+    const internal = new Set(us.filter(isInternalAccount).map((u) => u.id));
+    const known = new Set(us.map((u) => u.id));
+    const isClient = (id: string) => id.startsWith('plaud:') || (known.has(id) && !internal.has(id));
+    setRows(sums.filter((r) => isClient(r.user_id)));
     setSales(sl);
     setObjections('');
     setObjError('');
-    setUsers(us);
-    setExec(ex);
+    setUsers(us.filter((u) => !internal.has(u.id)));
+    setExec(ex.filter((e) => isClient(e.user_id)));
     setBrief('');
     setBriefError('');
     setLoading(false);
@@ -70,7 +74,7 @@ export default function AdminSemanaScreen() {
 
   const withSession = new Set(current.filter((r) => SESSION_SOURCES.includes(r.source_type)).map((r) => r.user_id));
   const noSession = users.filter((u) =>
-    !u.is_admin && !u.is_mentor && !!u.subscription_tier && u.subscription_tier !== 'free' && !withSession.has(u.id));
+    !!u.subscription_tier && u.subscription_tier !== 'free' && !withSession.has(u.id));
   const board = clientBoard(
     current,
     Object.fromEntries(users.map((u) => [u.id, u.name])),
