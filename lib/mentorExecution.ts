@@ -402,7 +402,8 @@ export async function fetchExecutionDashboard(): Promise<ExecutionDashboardRow[]
         attention: scores.mentor_attention_score,
         momentum: scores.weekly_momentum_state,
         openTasks: tks.filter((t) => { const st = deriveStatus(t, now); return st !== 'completed' && st !== 'canceled'; }).length,
-        overdue: tks.filter((t) => deriveStatus(t, now) === 'overdue').length,
+        // Una sugerencia de la IA que nadie aprobó no es un compromiso vencido del cliente.
+        overdue: tks.filter((t) => t.mentor_review_status !== 'ai_suggested' && deriveStatus(t, now) === 'overdue').length,
         topReason: top?.summary ?? null,
         severity: top?.severity ?? null,
       });
