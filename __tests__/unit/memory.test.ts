@@ -6,7 +6,9 @@
 import {
   assembleMentorMemory,
   clientSafeProfile,
+  countSessionTopics,
   heroOriginSummary,
+  matchSessionTopics,
   mergeMemoryProfile,
   parseSummaryBlocks,
   transformationGoalFromOrigin,
@@ -247,5 +249,25 @@ describe('heroOriginSummary', () => {
     expect(s).not.toContain('interpone');
     expect(s).not.toContain('decide ser');
     expect(s).toContain('El norte declarado');
+  });
+});
+
+describe('temas fijos de sesión', () => {
+  it('acepta solo la lista cerrada, tolera tildes/mayúsculas y corta en 3', () => {
+    expect(matchSessionTopics(['dinero', 'FAMILIA Y PAREJA', 'Astrología', 'Proposito e identidad', 'Duelo y pérdidas']))
+      .toEqual(['Dinero', 'Familia y pareja', 'Propósito e identidad']);
+  });
+
+  it('parseSummaryBlocks pone los fijos al frente de key_topics', () => {
+    const p = parseSummaryBlocks('===RESUMEN===\nx\n===CATEGORIAS===\n- Dinero\n===TEMAS===\n- Flujo de caja');
+    expect(p.key_topics).toEqual(['Dinero', 'Flujo de caja']);
+  });
+
+  it('cuenta por sesión, ignora texto libre, ordena de mayor a menor', () => {
+    expect(countSessionTopics([
+      { key_topics: ['Dinero', 'Flujo de caja'] },
+      { key_topics: ['Familia y pareja', 'Dinero'] },
+      { key_topics: null },
+    ])).toEqual([{ topic: 'Dinero', count: 2 }, { topic: 'Familia y pareja', count: 1 }]);
   });
 });

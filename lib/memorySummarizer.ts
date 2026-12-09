@@ -10,6 +10,7 @@
  * Todo degrada en silencio: si la IA o la BD fallan, no rompe el flujo del usuario.
  * Throttle: el llamador decide CUÁNDO (al cerrar sesión), no por mensaje.
  */
+import { SESSION_TOPICS } from '@/data/sessionTopics';
 import { ENV } from '@/app/config/env';
 import { streamMentorResponse, type MentorContext } from '@/lib/mentor';
 import {
@@ -78,6 +79,7 @@ const SUMMARY_INSTRUCTION =
   'bloques con sus marcadores (sin texto fuera de ellos):\n' +
   '===RESUMEN===\n(2-4 frases: qué se trabajó, decisiones, estado)\n' +
   '===TEMAS===\n- tema\n- tema\n' +
+  '===CATEGORIAS===\n- de 1 a 3 de ESTA lista exacta, la principal primero: ' + SESSION_TOPICS.join(' | ') + '\n' +
   '===COMPROMISOS===\n- lo que el operador dijo que haría (verbo + plazo si lo hay)\n' +
   '===PREGUNTAS===\n- preguntas o asuntos sin resolver\n' +
   '===TONO===\n(una línea: estado emocional dominante)\n' +
@@ -123,6 +125,7 @@ const SESSION_SPLIT_INSTRUCTION =
   'bloques con sus marcadores (sin texto fuera de ellos):\n' +
   '===RESUMEN===\n(2-3 frases: de qué fue la sesión y cómo quedó)\n' +
   '===TEMAS===\n- cada cosa que se habló, una por línea\n' +
+  '===CATEGORIAS===\n- de 1 a 3 de ESTA lista exacta, la principal primero: ' + SESSION_TOPICS.join(' | ') + '\n' +
   '===MEJORAR===\n- qué puede mejorar el cliente, concreto y accionable (si nada, deja vacío)\n' +
   '===COMPROMISOS===\n- lo que el cliente se comprometió a hacer (verbo + plazo si lo hay)\n' +
   '===PREGUNTAS===\n- asuntos que quedaron abiertos\n' +

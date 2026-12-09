@@ -9,6 +9,7 @@
  *  - El parser tolera salida malformada de Norman (degradación elegante).
  *  - `clientSafeProfile` quita lo clínico/áspero para la vista de apoyo del cliente.
  */
+import { SESSION_TOPICS, type SessionTopic } from '@/data/sessionTopics';
 
 // ─── Tipos ──────────────────────────────────────────────────────────────────────
 export interface Commitment {
@@ -223,6 +224,37 @@ export function splitList(raw: string): string[] {
   return lines;
 }
 
+// ─── Temas fijos de sesión ───────────────────────────────────────────────────
+const fold = (t: string) =>
+  t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Lo que devolvió el modelo → temas de la lista cerrada (máx. 3, sin repetir). Lo que no calza se descarta. */
+export function matchSessionTopics(raw: string[]): SessionTopic[] {
+  const out: SessionTopic[] = [];
+  for (const r of raw) {
+    const f = fold(r);
+    if (!f) continue;
+    const hit = SESSION_TOPICS.find((t) => fold(t) === f)
+      ?? SESSION_TOPICS.find((t) => f.includes(fold(t)) || fold(t).includes(f));
+    if (hit && !out.includes(hit)) out.push(hit);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+/** Cuenta los temas fijos en un conjunto de resúmenes, de mayor a menor. */
+export function countSessionTopics(
+  summaries: { key_topics?: string[] | null }[],
+): { topic: SessionTopic; count: number }[] {
+  const n = new Map<SessionTopic, number>();
+  for (const s of summaries) {
+    for (const t of new Set(s.key_topics ?? [])) {
+      if ((SESSION_TOPICS as readonly string[]).includes(t)) n.set(t as SessionTopic, (n.get(t as SessionTopic) ?? 0) + 1);
+    }
+  }
+  return [...n].map(([topic, count]) => ({ topic, count })).sort((a, b) => b.count - a.count);
+}
+
 // ─── Sesión repartida para el mentor ─────────────────────────────────────────
 export interface SessionDigest {
   summary: string;
@@ -272,9 +304,14 @@ export function parseSummaryBlocks(aiOutput: string): ParsedSummary {
     return { ...empty, summary: text.slice(0, 4000) };
   }
 
+  // ponytail: los temas fijos van al frente de key_topics (jsonb existente) en vez
+  // de una columna nueva — cero migración. Columna propia si hay que consultarlos por SQL.
+  const fixed: string[] = matchSessionTopics(splitList(extractSection(text, 'CATEGORIAS')));
+  const free = splitList(extractSection(text, 'TEMAS')).filter((t) => !fixed.includes(t));
+
   return {
     summary:              extractSection(text, 'RESUMEN').slice(0, 4000),
-    key_topics:           splitList(extractSection(text, 'TEMAS')),
+    key_topics:           [...fixed, ...free],
     commitments:          splitList(extractSection(text, 'COMPROMISOS')),
     unresolved_questions: splitList(extractSection(text, 'PREGUNTAS')),
     emotional_tone:       extractSection(text, 'TONO').split('\n')[0]?.trim() ?? '',
