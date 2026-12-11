@@ -337,6 +337,22 @@ function MentorScreenInner() {
   const abortRef = useRef<AbortController | null>(null);
   // Distingue timeout del sistema vs cancelación del usuario (feedback distinto).
   const timedOutRef = useRef(false);
+  // ponytail: memoria + confrontaciones no cambian de un mensaje al siguiente —
+  // se piden al abrir la pantalla y se reusan 5 min, en vez de esperar ~14
+  // consultas antes de CADA respuesta. Si hace falta más fresco, bajar el TTL.
+  const normanCtxRef = useRef<{ uid: string; at: number; p: Promise<[Awaited<ReturnType<typeof buildMentorMemoryContext>>, Awaited<ReturnType<typeof getTopConfrontationsForMentor>> | null]> } | null>(null);
+  const loadNormanContext = useCallback(() => {
+    const uid = userId ?? '';
+    const c = normanCtxRef.current;
+    if (c && c.uid === uid && Date.now() - c.at < 300_000) return c.p;
+    const p = Promise.all([
+      buildMentorMemoryContext(uid),
+      uid ? getTopConfrontationsForMentor(uid, 2).catch(() => null) : Promise.resolve(null),
+    ]);
+    normanCtxRef.current = { uid, at: Date.now(), p };
+    return p;
+  }, [userId]);
+  useEffect(() => { if (userId) void loadNormanContext(); }, [userId, loadNormanContext]);
   const [streamingText, setStreamingText] = useState('');
   const [pendingUserMsg, setPendingUserMsg] = useState<MentorMessage | null>(null);
   const [loadingMore, setLoadingMore]   = useState(false);
@@ -552,17 +568,20 @@ function MentorScreenInner() {
       // raceSignal: ninguna de estas 3 llamadas tiene guard propio (a diferencia
       // de streamMentorResponse) — sin esto, un cuelgue aquí ignora el timeout
       // de 45s y "escribiendo…" nunca se resuelve.
-      const memoriesPromise = raceSignal(searchMemories(clean, 3), controller.signal);
-      const clientMemoryPromise = raceSignal(buildMentorMemoryContext(userId ?? ''), controller.signal);
-      // Confrontaciones: top 2 con severity high+ (gates ya verificados en confrontation.ts).
-      const topConfrontationsPromise = userId
-        ? raceSignal(getTopConfrontationsForMentor(userId, 2).catch(() => null), controller.signal)
-        : Promise.resolve(null);
+      // La búsqueda semántica tiene tope de 1,2 s: si el servicio de embeddings
+      // está lento o caído, Norman responde sin ella en vez de hacer esperar.
+      const memoriesPromise = raceSignal(
+        Promise.race([
+          searchMemories(clean, 3),
+          new Promise<Awaited<ReturnType<typeof searchMemories>>>((r) => setTimeout(() => r([]), 1200)),
+        ]),
+        controller.signal,
+      );
+      const contextPromise = raceSignal(loadNormanContext(), controller.signal);
 
       // ── Step 2: Build context with Intelligence fields ─────────────────────
       const relevantMemories = await memoriesPromise;
-      const clientMemory = await clientMemoryPromise;
-      const topConfrontations = await topConfrontationsPromise;
+      const [clientMemory, topConfrontations] = await contextPromise;
 
       // Dynamic module progress (based on completed lessons)
       const activeModLessons = ACTIVE_MODULE.lessons.length;
