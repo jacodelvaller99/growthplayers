@@ -9,7 +9,7 @@
  *   /ai-proxy/chat        { provider: 'anthropic'|'nvidia'|'groq'|'openai', messages: [...] }
  *                         → SSE en formato OpenAI (text/event-stream).
  *                           El cliente lo parsea con parseSSEStream sin cambios.
- *                           'anthropic' (Claude Sonnet 4.6, primario de Norman) usa el
+ *                           'anthropic' (Claude Sonnet 5.5, primario de Norman) usa el
  *                           Messages API y se TRADUCE al formato OpenAI en el servidor.
  *   /ai-proxy/transcribe  multipart { file, language? }
  *                         → OpenAI Whisper (whisper-1), respuesta text/plain.
@@ -76,9 +76,51 @@ const PROVIDERS: Record<
 // ─── Claude (Anthropic) — Messages API + traducción SSE → formato OpenAI ─────
 // El parseSSEStream del cliente espera chunks `choices[0].delta.content`;
 // Anthropic emite `content_block_delta` con `delta.text`. Traducimos aquí para
-// que el cliente no cambie. Modelo fijo: claude-sonnet-4-6 (restricción de la clave).
+// que el cliente no cambie.
 
-const ANTHROPIC_MODEL = 'claude-sonnet-4-6';
+// Primario: Claude Sonnet 5.5. Si la clave no lo tiene habilitado o la API
+// rechaza la petición, se reintenta UNA vez con Sonnet 4.6 (la config que ya
+// funcionaba) — Norman nunca se queda mudo por un cambio de modelo.
+const ANTHROPIC_MODEL = 'claude-sonnet-5-5';
+const ANTHROPIC_FALLBACK_MODEL = 'claude-sonnet-4-6';
+
+function anthropicBody(model: string, system: string | undefined, msgs: ChatMessage[]) {
+  const is55 = model === ANTHROPIC_MODEL;
+  // Caché del system prompt solo en conversaciones (hay historial): el prompt de
+  // Norman es largo y estable entre turnos → el 2º mensaje en adelante lo lee de
+  // caché (menos espera, ~90 % más barato). En llamadas de un solo turno
+  // (resúmenes, briefings) escribir caché sería pagar 25 % extra por nada.
+  const cache = msgs.length > 1;
+  return {
+    model,
+    max_tokens: 4096,
+    stream: true,
+    // Chat: sin razonamiento previo = primera palabra rápida. En Sonnet 5.5
+    // 'disabled' es un 400; el modo sin thinking se llama 'between_tools'.
+    thinking: { type: is55 ? 'between_tools' : 'disabled' },
+    output_config: { effort: 'medium' },
+    // Si un clasificador de seguridad rechaza el turno, la API lo reintenta en
+    // otro modelo dentro de la misma llamada (Norman atiende temas sensibles).
+    ...(is55 ? { fallbacks: 'default' } : {}),
+    ...(system
+      ? { system: cache ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system }
+      : {}),
+    messages: msgs,
+  };
+}
+
+function callAnthropic(key: string, model: string, system: string | undefined, msgs: ChatMessage[]) {
+  return fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      ...(model === ANTHROPIC_MODEL ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}),
+    },
+    body: JSON.stringify(anthropicBody(model, system, msgs)),
+  });
+}
 
 function anthropicToOpenAISSE(upstream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -135,24 +177,16 @@ async function handleAnthropicChat(
     return json({ error: 'messages must include a user turn' }, 400, origin);
   }
 
-  const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': key,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: ANTHROPIC_MODEL,
-      max_tokens: 1024,
-      stream: true,
-      // Chat conversacional: sin thinking + effort medio = respuesta ágil.
-      thinking: { type: 'disabled' },
-      output_config: { effort: 'medium' },
-      ...(system ? { system } : {}),
-      messages: msgs,
-    }),
-  });
+  let model = ANTHROPIC_MODEL;
+  let upstream = await callAnthropic(key, model, system, msgs);
+  // 4xx (modelo no habilitado, parámetro rechazado) o 5xx/529: un reintento
+  // con el modelo anterior. 401 no: la clave está mal, el otro modelo no ayuda.
+  if (!upstream.ok && upstream.status !== 401) {
+    const detail = await upstream.text().catch(() => '');
+    console.warn(`[ai-proxy] ${model} → ${upstream.status}, reintento con ${ANTHROPIC_FALLBACK_MODEL}:`, detail.slice(0, 300));
+    model = ANTHROPIC_FALLBACK_MODEL;
+    upstream = await callAnthropic(key, model, system, msgs);
+  }
 
   if (!upstream.ok || !upstream.body) {
     const detail = await upstream.text().catch(() => '');
@@ -168,6 +202,8 @@ async function handleAnthropicChat(
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
+      'x-ai-model': model,
+      'Access-Control-Expose-Headers': 'x-ai-model',
       ...corsHeaders(origin),
     },
   });
