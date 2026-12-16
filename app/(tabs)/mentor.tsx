@@ -647,7 +647,8 @@ function MentorScreenInner() {
         fullText += delta;
         setStreamingText(fullText);
         scrollToBottom(false);
-      }, controller.signal);
+      // Con proxy configurado, si la IA falla se dice: nunca una frase fija que parezca de Norman.
+      }, controller.signal, !ENV.aiProxyUrl);
 
       const mentorMsg: MentorMessage = {
         id:        `m-${Date.now()}`,

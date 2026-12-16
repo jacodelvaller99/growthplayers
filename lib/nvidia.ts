@@ -29,7 +29,9 @@ export function createStreamGuard(
   external: AbortSignal | undefined,
   opts: { totalMs?: number; idleMs?: number } = {},
 ): StreamGuard {
-  const { totalMs = 45000, idleMs = 8000 } = opts;
+  // 20 s y no 8: ya no hay otro proveedor al que saltar, y en datos móviles con
+  // el servidor frío el primer byte puede tardar más de 8 s.
+  const { totalMs = 45000, idleMs = 20000 } = opts;
   const ctrl = new AbortController();
   let timedOut = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;

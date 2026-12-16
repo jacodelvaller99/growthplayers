@@ -3,6 +3,8 @@
 // EXPO_PUBLIC_AI_PROXY_URL está configurada. Las claves de proveedor viven en
 // el servidor; el cliente se autentica con su JWT de Supabase.
 
+import { fetch as streamingFetch } from 'expo/fetch';
+
 import { ENV } from '@/app/config/env';
 import { assertAiConsent } from '@/lib/aiConsent';
 import { supabase } from '@/lib/supabase';
@@ -35,7 +37,9 @@ export async function proxyChatFetch(
   // que pasan todas las llamadas de IA, así que cubre todos los caminos.
   assertAiConsent();
   const token = await getSessionToken();
-  const response = await fetch(`${proxyBase()}/chat`, {
+  // expo/fetch, NO el fetch global: el de React Native no expone response.body,
+  // así que en iOS/Android el stream fallaba siempre y Norman caía a frases fijas.
+  const response = await streamingFetch(`${proxyBase()}/chat`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -48,7 +52,7 @@ export async function proxyChatFetch(
     const body = await response.text().catch(() => '');
     throw new Error(`AI proxy ${response.status}: ${body}`);
   }
-  return response;
+  return response as unknown as Response;
 }
 
 /** POST /transcribe al proxy (multipart con `file` y `language?`). */
