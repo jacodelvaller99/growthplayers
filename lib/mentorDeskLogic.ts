@@ -16,19 +16,16 @@ export function deskClientId(week: number): string {
 
 /**
  * Semana activa del Espacio del Mentor: derivada del protocolo si hay fecha
- * de inicio; si no (o la fecha es inválida), la semana más alta con sesión
- * registrada; si tampoco hay eso, 1.
+ * de inicio, sin quedar nunca por detrás de la última semana con sesión; si no
+ * hay fecha (o es inválida), esa última semana; si tampoco hay eso, 1.
  */
 export function deskWeek(
   protocolStartDate: string | null | undefined,
   sessions: { week: number | null }[],
 ): number {
-  if (protocolStartDate) {
-    const day = calcProtocolDay(protocolStartDate);
-    if (!Number.isNaN(day)) return currentWeekNumber(day);
-  }
-  const maxWeek = sessions.reduce((max, s) => (s.week && s.week > max ? s.week : max), 0);
-  return maxWeek > 0 ? Math.min(maxWeek, TOTAL_WEEKS) : 1;
+  const maxWeek = Math.min(sessions.reduce((max, s) => (s.week && s.week > max ? s.week : max), 1), TOTAL_WEEKS);
+  const day = protocolStartDate ? calcProtocolDay(protocolStartDate) : NaN;
+  return Number.isNaN(day) ? maxWeek : Math.max(currentWeekNumber(day), maxWeek);
 }
 
 export interface DeskWeekSplit<T> {
@@ -56,7 +53,7 @@ export function splitWeekSessions<T extends { week: number | null; client_id?: s
 export function mergeAutoPlan<T extends { text: string; source?: string; done?: boolean; week?: number | null }>(
   current: T[],
   commitments: string[],
-  week: number,
+  week: number | null,
 ): { text: string; source?: string; done?: boolean; week?: number | null }[] {
   const doneAuto = new Set(current.filter((p) => p.source === 'auto' && p.done).map((p) => p.text.trim().toLowerCase()));
   const kept = current.filter((p) => p.source !== 'auto');

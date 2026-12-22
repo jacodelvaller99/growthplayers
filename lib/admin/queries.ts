@@ -1229,3 +1229,14 @@ export async function fetchMentorsList(): Promise<MentorInfo[]> {
     return [];
   }
 }
+
+/** Cuántas publicaciones reportadas esperan una decisión. Sin permiso o sin red: 0. */
+export async function countPendingReports(): Promise<number> {
+  try {
+    const { count } = await supa.from('community_reports')
+      .select('id', { count: 'exact', head: true }).eq('status', 'open');
+    return count ?? 0;
+  } catch {
+    return 0;
+  }
+}

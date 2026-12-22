@@ -11,10 +11,8 @@ import { BlurView } from 'expo-blur';
 import { Slot, useRouter, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-  Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -24,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { palette, spacing, typography, radii, Fonts } from '@/constants/theme';
 import { alpha } from '@/constants/themeColors';
 
+import { PolarisLogo } from '@/components/PolarisLogo';
 import { PressableScale } from '@/components/polaris';
 import { ModeSwitch } from '@/components/ModeSwitch';
 import { AiConsentBanner } from '@/components/AiConsentBanner';
@@ -47,64 +46,48 @@ interface NavItem {
   route: string;
   label: string;
   icon: IconName;
+  /** Rutas que cuelgan de esta sección: la mantienen encendida. */
+  incluye?: string[];
+  /** Solo con el panel completo (profiles.full_admin_panel). */
+  completo?: boolean;
 }
 
-interface NavSection extends NavItem {
-  /** Pantallas que viven DENTRO de la sección: solo se ven cuando estás en ella. */
-  subs?: { route: string; label: string }[];
-}
-
-// Cinco secciones, con palabras de todos los días. Antes eran 16 entradas con
-// nombres de cómo está construido ("Inteligencia ML", "Ejecución", "Memoria"):
-// había que leerlas todas para saber a dónde ir. Las demás pantallas siguen
-// existiendo; viven dentro de la sección a la que pertenecen.
-const NAV_SECTIONS: NavSection[] = [
-  { route: '/admin', label: 'Hoy', icon: 'today' },
-  { route: '/admin/semana', label: 'Semana', icon: 'date-range' },
-  { route: '/admin/traccion', label: 'Tracción', icon: 'trending-up' },
+// Cinco lugares, los mismos en el computador y en el teléfono. Lo que no se usa
+// a diario no está en el menú: se escribe en Buscar (app/admin/buscar.tsx), y
+// los análisis de fondo cuelgan de Negocio.
+const NAV: NavItem[] = [
+  { route: '/admin', label: 'Hoy', icon: 'today', incluye: ['/admin/grabacion/'] },
   {
-    route: '/admin/usuarios', label: 'Clientes', icon: 'people',
-    subs: [
-      { route: '/admin/mission-control',    label: 'Quién podría irse' },
-      { route: '/admin/mentores/ejecucion', label: 'Tareas de los clientes' },
-      { route: '/admin/biometria',          label: 'Cómo duermen (relojes)' },
-      { route: '/admin/memoria',            label: 'Lo que Norman recuerda' },
-      { route: '/admin/copilot',            label: 'Pregúntale a la IA' },
-      { route: '/admin/plaud',              label: 'Sesiones' },
-      { route: '/admin/inteligencia',       label: 'Riesgo y compromiso' },
-      { route: '/admin/ranking',            label: 'Ranking' },
+    route: '/admin/clientes', label: 'Clientes', icon: 'people',
+    incluye: ['/admin/cliente/', '/admin/mentor/', '/admin/usuarios', '/admin/agregar'],
+  },
+  { route: '/admin/fabrica', label: 'Fábrica', icon: 'edit-note' },
+  {
+    route: '/admin/negocio', label: 'Negocio', icon: 'insights', completo: true,
+    incluye: [
+      '/admin/accesos', '/admin/ventas', '/admin/traccion', '/admin/membresias', '/admin/semana', '/admin/mission-control',
+      '/admin/mentores', '/admin/inteligencia', '/admin/biometria', '/admin/memoria', '/admin/ranking', '/admin/copilot',
     ],
   },
-  {
-    route: '/admin/cursos', label: 'Contenido', icon: 'school',
-    subs: [
-      { route: '/admin/contenido', label: 'Textos y videos' },
-      { route: '/admin/codigos',   label: 'Invitaciones' },
-      { route: '/admin/comunidad', label: 'Reportes de la comunidad' },
-    ],
-  },
-  { route: '/admin/membresias', label: 'Dinero', icon: 'payments' },
-  { route: '/admin/auditoria',  label: 'Historial', icon: 'history' },
-  { route: '/admin/claves',     label: 'Claves', icon: 'vpn-key' },
+  { route: '/admin/buscar', label: 'Buscar', icon: 'search' },
 ];
 
-/** Todas las pantallas del panel, en orden de menú (para la hoja "Más"). */
-const NAV_ITEMS: NavItem[] = NAV_SECTIONS.flatMap((sec) => [
-  { route: sec.route, label: sec.label, icon: sec.icon },
-  ...(sec.subs ?? []).map((sub) => ({ route: sub.route, label: sub.label, icon: sec.icon })),
-]);
+/** Lo que abre quien no tiene panel completo (la base impone los datos; esto, las pantallas). */
+const RUTAS_SIMPLES = ['/admin/cliente/', '/admin/mentor/'];
+const PANTALLAS_SIMPLES = NAV.filter((n) => !n.completo).map((n) => n.route);
 
-function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+function seccionDe(pathname: string): string {
+  const n = NAV.find((x) => x.route === pathname || (x.incluye ?? []).some((r) => pathname.startsWith(r)));
+  return n?.route ?? '/admin/buscar';
+}
+
+function Sidebar({ items, collapsed, onToggle }: { items: NavItem[]; collapsed: boolean; onToggle: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { mode } = useAppTheme();
 
-  const isActive = (route: string) => {
-    if (route === '/admin') return pathname === '/admin';
-    return pathname.startsWith(route);
-  };
-  const inSection = (sec: NavSection) => isActive(sec.route) || (sec.subs ?? []).some((sub) => isActive(sub.route));
+  const activa = seccionDe(pathname);
 
   return (
     <View style={[
@@ -123,8 +106,8 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         onPress={onToggle}
         accessibilityRole="button"
         accessibilityLabel={collapsed ? 'Expandir menú' : 'Contraer menú'}>
-        <MaterialIcons name="dashboard-customize" size={20} color={palette.goldText} />
-        {!collapsed && <Text style={s.sidebarTitle}>POLARIS · EQUIPO</Text>}
+        <PolarisLogo size={22} color={palette.goldText} />
+        {!collapsed && <Text style={s.sidebarTitle}>POLARIS</Text>}
       </Pressable>
       {collapsed ? (
         <Pressable
@@ -136,36 +119,23 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         </Pressable>
       ) : <View style={s.sidebarSwitch}><ModeSwitch current="staff" /></View>}
 
-      <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-        {NAV_SECTIONS.map((sec) => {
-          const open = inSection(sec);
+      <View style={{ flex: 1 }}>
+        {items.map((n) => {
+          const on = n.route === activa;
           return (
-            <View key={sec.route} style={s.navGroup}>
-              <PressableScale
-                style={[s.navItem, open && s.navItemActive]}
-                onPress={() => router.push(sec.route as never)}
-                accessibilityRole="link"
-                accessibilityLabel={sec.label}>
-                <MaterialIcons name={sec.icon} size={20} color={open ? palette.goldText : palette.ash} />
-                {!collapsed && <Text style={[s.navLabel, open && s.navLabelActive]}>{sec.label}</Text>}
-              </PressableScale>
-              {!collapsed && open && (sec.subs ?? []).map((sub) => {
-                const active = isActive(sub.route);
-                return (
-                  <Pressable
-                    key={sub.route}
-                    style={s.navSub}
-                    onPress={() => router.push(sub.route as never)}
-                    accessibilityRole="link"
-                    accessibilityLabel={sub.label}>
-                    <Text style={[s.navSubLabel, active && s.navLabelActive]}>{sub.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <PressableScale
+              key={n.route}
+              style={[s.navItem, on && s.navItemActive]}
+              onPress={() => router.push(n.route as never)}
+              accessibilityRole="link"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={n.label}>
+              <MaterialIcons name={n.icon} size={20} color={on ? palette.goldText : palette.ash} />
+              {!collapsed && <Text style={[s.navLabel, on && s.navLabelActive]}>{n.label}</Text>}
+            </PressableScale>
           );
         })}
-      </ScrollView>
+      </View>
 
       {/* Personalizar — mismo atajo que ya tiene DesktopSidebar del cliente
           (commit 985c859). El operador ajusta fondo/señal sin salir del
@@ -186,78 +156,31 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
 }
 
 // ─── Barra inferior fija (móvil) ──────────────────────────────────────────────
-// Las mismas secciones del menú de escritorio + "Más" (hoja con todo el panel).
-// Bottom nav ≤5 ítems con label+icono.
-const BOTTOM_TABS: NavItem[] = NAV_SECTIONS.filter((sec) => sec.route !== '/admin/auditoria');
-
-function AdminBottomNav() {
+function AdminBottomNav({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [moreOpen, setMoreOpen] = useState(false);
   const { mode } = useAppTheme();
-
-  const isActive = (route: string) =>
-    route === '/admin' ? pathname === '/admin' : pathname.startsWith(route);
-  // Una pestaña está encendida si estás en ella o en una pantalla de su sección.
-  const tabOn = (t: NavItem) => {
-    const sec = NAV_SECTIONS.find((x) => x.route === t.route);
-    return isActive(t.route) || (sec?.subs ?? []).some((sub) => isActive(sub.route));
-  };
-  const onMainTab = BOTTOM_TABS.some(tabOn);
-
+  const activa = seccionDe(pathname);
   return (
-    <>
-      <View style={[s.bottomNav, { paddingBottom: Math.max(insets.bottom, spacing.xs) }]}>
-        {!IS_WEB && <BlurView intensity={80} tint={mode === 'light' ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
-        {BOTTOM_TABS.map((t) => {
-          const active = tabOn(t);
-          return (
-            <Pressable
-              key={t.route}
-              style={s.bottomTab}
-              onPress={() => router.push(t.route as never)}
-              accessibilityRole="button"
-              accessibilityLabel={t.label}>
-              <MaterialIcons name={t.icon} size={22} color={active ? palette.goldText : palette.smoke} />
-              <Text style={[s.bottomTabLabel, active && s.bottomTabLabelActive]} numberOfLines={1}>{t.label}</Text>
-            </Pressable>
-          );
-        })}
-        <Pressable
-          style={s.bottomTab}
-          onPress={() => setMoreOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel="Más secciones">
-          <MaterialIcons name="apps" size={22} color={!onMainTab ? palette.goldText : palette.smoke} />
-          <Text style={[s.bottomTabLabel, !onMainTab && s.bottomTabLabelActive]}>Más</Text>
-        </Pressable>
-      </View>
-
-      <Modal visible={moreOpen} transparent animationType="slide" onRequestClose={() => setMoreOpen(false)}>
-        <Pressable style={s.sheetBackdrop} onPress={() => setMoreOpen(false)}>
-          {/* onPress vacío absorbe el tap dentro de la hoja (no cierra) */}
-          <Pressable style={[s.sheet, { paddingBottom: insets.bottom + spacing.lg }]} onPress={() => {}}>
-            <View style={s.sheetHandle} />
-            <Text style={s.sheetTitle}>TODO EL PANEL</Text>
-            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-              {NAV_ITEMS.map((item) => {
-                const active = isActive(item.route);
-                return (
-                  <Pressable
-                    key={item.route}
-                    style={[s.sheetRow, active && s.sheetRowActive]}
-                    onPress={() => { setMoreOpen(false); router.push(item.route as never); }}>
-                    <MaterialIcons name={item.icon} size={20} color={active ? palette.goldText : palette.ash} />
-                    <Text style={[s.sheetRowLabel, active && s.bottomTabLabelActive]}>{item.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+    <View style={[s.bottomNav, { paddingBottom: Math.max(insets.bottom, spacing.xs) }]}>
+      {!IS_WEB && <BlurView intensity={80} tint={mode === 'light' ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
+      {items.map((n) => {
+        const on = n.route === activa;
+        return (
+          <Pressable
+            key={n.route}
+            style={s.bottomTab}
+            onPress={() => router.push(n.route as never)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={n.label}>
+            <MaterialIcons name={n.icon} size={22} color={on ? palette.goldText : palette.smoke} />
+            <Text style={[s.bottomTabLabel, on && s.bottomTabLabelActive]} numberOfLines={1}>{n.label}</Text>
           </Pressable>
-        </Pressable>
-      </Modal>
-    </>
+        );
+      })}
+    </View>
   );
 }
 
@@ -287,44 +210,14 @@ function AdminGateState({
   );
 }
 
-/** Barra superior liviana: el mentor restringido (sin sidebar — solo tiene
- * 2 destinos reales, Hoy y el Espacio de cada cliente) y el admin en el
- * teléfono. Lleva el mismo interruptor CLIENTE | MENTOR que la app cliente. */
-function StaffTopBar({ topInset, simple = false, showKeys = false }: { topInset: number; simple?: boolean; showKeys?: boolean }) {
+/** Barra superior del teléfono: la marca y el interruptor CLIENTE | EQUIPO. */
+function StaffTopBar({ topInset }: { topInset: number }) {
   const { mode } = useAppTheme();
-  const router = useRouter();
-  const pathname = usePathname();
-  const onClients = pathname === '/admin/clientes';
-  const onKeys = pathname === '/admin/claves';
-  // Vista simple: Mentorías y Clientes; un admin (no un mentor) ve también Claves.
-  const tabs: (readonly [string, string, boolean])[] = [
-    ['/admin', 'Mentorías', !onClients && !onKeys],
-    ['/admin/clientes', 'Clientes', onClients],
-    ...(showKeys ? [['/admin/claves', 'Claves', onKeys] as const] : []),
-  ];
   return (
     <View style={[s.mentorBar, { paddingTop: topInset + spacing.sm }]}>
       {!IS_WEB && <BlurView intensity={80} tint={mode === 'light' ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
-      {simple ? (
-        <View style={s.simpleNav}>
-          {tabs.map(([route, label, on]) => (
-            <Pressable
-              key={route}
-              onPress={() => router.replace(route as never)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              style={s.simpleTab}>
-              <Text style={[s.simpleTabText, on && s.simpleTabTextOn]}>{label}</Text>
-              {on && <View style={s.simpleTabRule} />}
-            </Pressable>
-          ))}
-        </View>
-      ) : (
-        <>
-          <MaterialIcons name="dashboard-customize" size={18} color={palette.goldText} />
-          <Text style={s.mentorBarTitle}>POLARIS · EQUIPO</Text>
-        </>
-      )}
+      <PolarisLogo size={20} color={palette.goldText} />
+      <View style={{ flex: 1 }} />
       <ModeSwitch current="staff" />
     </View>
   );
@@ -392,16 +285,13 @@ export default function AdminLayout() {
     return () => { cancelled = true; clearTimeout(reloj); };
   }, [userId, isLoaded, router]);
 
-  // Un mentor restringido solo puede estar en su Escritorio o en el Espacio de
-  // un cliente — cualquier otra ruta admin lo rebota de vuelta a /admin, no
-  // fuera del todo. Efecto SEPARADO del de arriba: debe reaccionar a cada
-  // cambio de `pathname`, no solo correr una vez al montar el layout (Expo
-  // Router mantiene este _layout montado entre navegaciones hermanas bajo
-  // /admin/*, solo cambia lo que pinta <Slot/>).
+  // Sin panel completo (mentores y admins en vista simple) solo se abren las
+  // pantallas de trabajo; cualquier otra ruta admin vuelve a Hoy. Efecto
+  // SEPARADO del de arriba: reacciona a cada cambio de `pathname` (Expo Router
+  // mantiene este _layout montado, solo cambia lo que pinta <Slot/>).
   useEffect(() => {
     if (gate !== 'mentor' && gate !== 'simple') return;
-    // Vista simple (mentores y admins sin panel completo): Mentorías y Clientes.
-    const allowed = pathname === '/admin' || pathname === '/admin/clientes' || pathname.startsWith('/admin/mentor/')
+    const allowed = PANTALLAS_SIMPLES.includes(pathname) || RUTAS_SIMPLES.some((r) => pathname.startsWith(r))
       || (gate === 'simple' && pathname === '/admin/claves'); // Claves: admins, nunca mentores
     if (!allowed) router.replace('/admin' as never);
   }, [gate, pathname, router]);
@@ -426,44 +316,19 @@ export default function AdminLayout() {
   }
   if (gate === 'denied') return <AdminGateState texto="SIN ACCESO · VOLVIENDO A COMANDO" />;
 
-  if (gate === 'mentor' || gate === 'simple') {
-    return (
-      <AdminRoleProvider role={gate === 'simple' ? 'admin' : 'mentor'}>
-        <View style={s.mobileRoot}>
-          <StaffTopBar topInset={insets.top} simple showKeys={gate === 'simple'} />
-          <View style={s.mobileContent}>
-            <AiConsentBanner />
-            <Slot />
-          </View>
-        </View>
-      </AdminRoleProvider>
-    );
-  }
-
-  if (showSidebar) {
-    return (
-      <AdminRoleProvider role="admin" fullPanel>
-        <View style={s.webRoot}>
-          <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(c => !c)} />
-          <View style={s.webContent}>
-            <AiConsentBanner />
-            <Slot />
-          </View>
-        </View>
-      </AdminRoleProvider>
-    );
-  }
-
-  // Móvil (nativo o web angosto): contenido + barra inferior persistente.
+  const completo = gate === 'admin';
+  const items = NAV.filter((n) => completo || !n.completo);
   return (
-    <AdminRoleProvider role="admin" fullPanel>
-      <View style={s.mobileRoot}>
-        <StaffTopBar topInset={insets.top} />
-        <View style={s.mobileContent}>
+    <AdminRoleProvider role={gate === 'mentor' ? 'mentor' : 'admin'} fullPanel={completo}>
+      <View style={showSidebar ? s.webRoot : s.mobileRoot}>
+        {showSidebar
+          ? <Sidebar items={items} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((c) => !c)} />
+          : <StaffTopBar topInset={insets.top} />}
+        <View style={showSidebar ? s.webContent : s.mobileContent}>
           <AiConsentBanner />
-            <Slot />
+          <Slot />
         </View>
-        <AdminBottomNav />
+        {!showSidebar && <AdminBottomNav items={items} />}
       </View>
     </AdminRoleProvider>
   );
@@ -542,16 +407,7 @@ const s = StyleSheet.create({
     borderBottomColor: palette.line,
     overflow: 'hidden',
   },
-  mentorBarTitle: { ...typography.label, color: palette.ivory, fontSize: 11, flex: 1 },
-  simpleNav: { flex: 1, flexDirection: 'row', gap: spacing.lg },
-  simpleTab: { minHeight: 44, justifyContent: 'center' },
-  simpleTabText: { ...typography.body, fontSize: 15, color: palette.ash },
-  simpleTabTextOn: { color: palette.ivory, fontWeight: '600' },
-  simpleTabRule: { position: 'absolute', left: 0, right: 0, bottom: 4, height: 2, borderRadius: 1, backgroundColor: palette.gold },
   sidebarSwitch: { paddingHorizontal: spacing.xs, marginBottom: spacing.md },
-  navGroup: { marginBottom: spacing.xs },
-  navSub: { minHeight: 36, justifyContent: 'center', paddingLeft: spacing.sm + 28, paddingRight: spacing.sm },
-  navSubLabel: { fontFamily: Fonts.sans, fontSize: 14, color: palette.smoke },
   bottomNav: {
     flexDirection: 'row',
     backgroundColor: CHROME_BG,
@@ -568,33 +424,9 @@ const s = StyleSheet.create({
     minHeight: 48,
     paddingVertical: 4,
   },
-  bottomTabLabel: { fontFamily: Fonts.sans, fontSize: 9.5, color: palette.smoke, letterSpacing: 0.2 },
+  bottomTabLabel: { fontFamily: Fonts.sans, fontSize: 12, color: palette.ash },
   bottomTabLabelActive: { color: palette.goldText },
 
-  // ── Hoja "Más" ──
-  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: palette.graphite,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    borderTopWidth: 1,
-    borderColor: palette.line,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-  },
-  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: palette.line, marginBottom: spacing.md },
-  sheetTitle: { ...typography.section, color: palette.ivory, fontSize: 11, marginBottom: spacing.sm },
-  sheetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.sm,
-    minHeight: 48,
-  },
-  sheetRowActive: { backgroundColor: palette.goldLight },
-  sheetRowLabel: { fontFamily: Fonts.sans, fontSize: 14, color: palette.ash },
   sidebarLogo: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -606,12 +438,7 @@ const s = StyleSheet.create({
   sidebarTitle: {
     ...typography.section,
     color: palette.ivory,
-    fontSize: 10,
-  },
-  sidebarDivider: {
-    height: 1,
-    backgroundColor: palette.line,
-    marginVertical: spacing.xs,
+    fontSize: 12,
   },
   navItem: {
     flexDirection: 'row',

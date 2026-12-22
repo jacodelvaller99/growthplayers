@@ -128,7 +128,7 @@ const SESSION_SPLIT_INSTRUCTION =
   '===RESUMEN===\n(2-3 frases: de qué fue la sesión y cómo quedó)\n' +
   '===TEMAS===\n- cada cosa que se habló, una por línea\n' +
   '===CATEGORIAS===\n- de 1 a 3 de ESTA lista exacta, la principal primero: ' + SESSION_TOPICS.join(' | ') + '\n' +
-  '===MEJORAR===\n- qué puede mejorar el cliente, concreto y accionable (si nada, deja vacío)\n' +
+  '===MEJORAR===\n- qué descubrió de sí mismo o qué necesita mejorar, concreto (si nada, deja vacío)\n' +
   '===COMPROMISOS===\n- lo que el cliente se comprometió a hacer (verbo + plazo si lo hay)\n' +
   '===PREGUNTAS===\n- asuntos que quedaron abiertos\n' +
   '===TONO===\n(una línea: estado emocional dominante)\n' +
@@ -144,15 +144,19 @@ const SESSION_SPLIT_INSTRUCTION =
 export async function summarizeMentorNotes(
   userId: string,
   notes: string,
-  opts: { sessionId: string; week: number; userName?: string },
-): Promise<{ digest: SessionDigest; briefing: AdminBriefing | null } | null> {
+  opts: {
+    sessionId: string; week: number | null; userName?: string;
+    /** El resumen que esta sesión ya tenía (grabaciones): se completa, no se duplica. */
+    resumen?: MemorySummaryRow | null;
+  },
+): Promise<{ digest: SessionDigest; briefing: Promise<AdminBriefing | null> } | null> {
   if (!ENV.aiProxyUrl || !userId || !notes.trim()) return null;
   const ctx = makeMinimalContext(opts.userName);
   try {
     let out = '';
     await streamMentorResponse(
       ctx,
-      `${SESSION_SPLIT_INSTRUCTION}\n\nSESIÓN (semana ${opts.week}):\n${notes.slice(0, 12000)}`,
+      `${SESSION_SPLIT_INSTRUCTION}\n\nSESIÓN${opts.week ? ` (semana ${opts.week})` : ''}:\n${notes.slice(0, 12000)}`,
       [],
       (d) => { out += d; },
       undefined,
@@ -163,11 +167,14 @@ export async function summarizeMentorNotes(
     await upsertSessionDigest({ session_id: opts.sessionId, user_id: userId, week: opts.week, ...digest });
     const parsed = parseSummaryBlocks(out);
     await insertSummary(
-      { user_id: userId, source_type: 'mentorship', source_id: opts.sessionId, ...parsed },
+      opts.resumen?.source_id
+        ? { ...opts.resumen, ...parsed, summary: opts.resumen.summary, user_id: userId }
+        : { user_id: userId, source_type: 'mentorship', source_id: opts.sessionId, ...parsed },
       true,
     );
     void updateProfileFromSummary(userId, ctx, parsed);
-    const briefing = await generateAdminBriefing(userId, { ctx, userName: opts.userName });
+    // Sin await: quien llama no tiene por qué esperar otra vuelta de IA.
+    const briefing = generateAdminBriefing(userId, { ctx, userName: opts.userName }).catch(() => null);
     return { digest, briefing };
   } catch {
     return null;

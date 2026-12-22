@@ -23,6 +23,10 @@ export interface PlaudImportRow {
   session_id: string | null;
   created_at: string;
   processed_at: string | null;
+  /** 'sale' = llamada de venta: no es de un cliente, nunca se asigna. */
+  kind: string | null;
+  /** Nombre que se oyó en la grabación, para sugerir de quién es. */
+  client_label: string | null;
 }
 
 export interface PlaudSyncResult {
@@ -53,7 +57,7 @@ export async function fetchPlaudImports(limit = 40): Promise<PlaudImportRow[]> {
     const { data, error } = await supa
       .from('plaud_imports')
       .select(
-        'id, plaud_file_id, recording_name, recorded_at, duration_sec, plaud_summary, matched_user_id, status, error, session_id, created_at, processed_at',
+        'id, plaud_file_id, recording_name, recorded_at, duration_sec, plaud_summary, matched_user_id, status, error, session_id, created_at, processed_at, kind, client_label',
       )
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -90,5 +94,23 @@ export async function ignorePlaudImport(importId: string): Promise<PlaudSyncResu
   } catch (e) {
     logSilentError('plaud.ignore', e);
     return { ok: false, error: e instanceof Error ? e.message : 'Error de conexión' };
+  }
+}
+
+/** Sesiones de clientes que esperan dueño (sin las llamadas de venta). */
+export const porUbicar = (rows: PlaudImportRow[]): PlaudImportRow[] =>
+  rows.filter((r) => (r.status === 'pending_review' || r.status === 'error') && r.kind !== 'sale');
+
+/** La transcripción completa de una sesión grabada. Solo admin (RLS); si no, null. */
+export async function fetchTranscriptOfSession(sessionId: string): Promise<string | null> {
+  try {
+    const [plaud, app] = await Promise.all([
+      supa.from('plaud_imports').select('transcript').eq('session_id', sessionId).limit(1).maybeSingle(),
+      supa.from('mentorship_sessions').select('transcript').eq('id', sessionId).maybeSingle(),
+    ]);
+    return plaud.data?.transcript ?? app.data?.transcript ?? null;
+  } catch (e) {
+    logSilentError('plaud.fetchTranscriptOfSession', e);
+    return null;
   }
 }

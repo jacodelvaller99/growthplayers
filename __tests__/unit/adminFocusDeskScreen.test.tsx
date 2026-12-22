@@ -1,66 +1,96 @@
 /**
- * Render smoke test del Focus Desk (nuevo home del admin).
- * Héroe "EL EQUIPO" + 3 números + 3 lentes (MIS CLIENTES ·
- * ASIGNACIÓN · EQUIPO). Monta con datos poblados sin throw (IO mockeado;
- * deskLogic real — el armado del escritorio se ejercita de verdad).
+ * Render del panel del equipo: Hoy (una decisión a la vez) y la ficha de un
+ * cliente. IO mockeado; la lógica de armado (boardLogic, flujoLogic) es la real.
  */
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }) }));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+const mockPush = jest.fn();
+let mockParams: Record<string, string> = {};
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn() }),
+  useLocalSearchParams: () => mockParams,
 }));
-jest.mock('@/hooks/use-lifeflow', () => ({
-  useLifeFlow: () => ({ userId: 'admin1' }),
-}));
-jest.mock('@/components/polaris', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const RN = require('react-native');
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const R = require('react');
-  return {
-    StatusPill: () => R.createElement(RN.View),
-    useScreen: () => ({ root: {}, content: {}, isDesktop: false, isTablet: false }),
-  };
-});
+jest.mock('@/hooks/use-lifeflow', () => ({ useLifeFlow: () => ({ userId: 'admin1', state: { profile: { name: 'Coach' } } }) }));
 jest.mock('@/lib/mentorExecution', () => ({
-  fetchExecutionDashboard: jest.fn().mockResolvedValue([
-    { user_id: 'u1', name: 'Ana', attention: 85, openTasks: 3, overdue: 2, momentum: 'critical', topReason: '2 tareas vencidas', severity: 'critical' },
-  ]),
+  fetchExecutionDashboard: jest.fn().mockResolvedValue([]),
+  fetchUserExecution: jest.fn().mockResolvedValue({ tasks: [], scores: null, reviews: [], prep: null }),
+  updateTask: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('@/lib/admin/queries', () => ({
-  fetchMentorAssignments: jest.fn().mockResolvedValue([
-    { user_id: 'u1', mentor_id: 'admin1', assigned_by: 'admin1', assigned_at: '2026-08-01T00:00:00Z' },
+  fetchMentorBoard: jest.fn().mockResolvedValue([
+    { user_id: 'u1', name: 'Ana', protocol_start_date: null, mentor_id: null, last_checkin: null, sessions: 0, last_session_at: null },
   ]),
-  fetchMentorsList: jest.fn().mockResolvedValue([{ id: 'admin1', name: 'Coach' }]),
-  fetchUsers: jest.fn().mockResolvedValue([
-    { id: 'u1', email: '', name: 'Ana', is_admin: false, created_at: '' },
-    { id: 'admin1', email: '', name: 'Coach', is_admin: true, created_at: '' },
-  ]),
+  fetchAllMemberships: jest.fn().mockResolvedValue([]),
+  countPendingReports: jest.fn().mockResolvedValue(1),
+  fetchPeriodSummaries: jest.fn().mockResolvedValue([]),
+  fetchUserDetail: jest.fn().mockResolvedValue({ id: 'u1', name: 'Ana Ruiz', email: 'a@b.co', created_at: '', memberships: [] }),
+  fetchUserMentorship: jest.fn().mockResolvedValue({
+    sessions: [{ id: 's1', week: 3, session_date: '2026-12-10', notes: 'Hablamos', action_plan: [{ text: 'Llamar al socio', source: 'auto' }], created_at: '2026-12-10', client_id: null }],
+    tasks: [],
+  }),
+  fetchUserCheckIns: jest.fn().mockResolvedValue([]),
+  fetchMentorAssignments: jest.fn().mockResolvedValue([]),
+  fetchMentorsList: jest.fn().mockResolvedValue([]),
 }));
-jest.mock('@/components/mentor-board', () => ({
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  MentorBoard: ({ footer }: { footer?: React.ReactNode }) => require('react').createElement(require('react-native').View, null, footer),
+jest.mock('@/lib/memory', () => ({
+  fetchMemoryProfile: jest.fn().mockResolvedValue({ preferred_language_style: 'Directo y corto.' }),
+  fetchAdminBriefing: jest.fn().mockResolvedValue(null), fetchAdminNotes: jest.fn().mockResolvedValue([]),
+  fetchLatestSummaries: jest.fn().mockResolvedValue([]), fetchSessionDigests: jest.fn().mockResolvedValue([]),
+  addAdminNote: jest.fn(), insertSummary: jest.fn(), upsertSessionDigest: jest.fn(),
 }));
-jest.mock('@/lib/admin/actions', () => ({
-  assignMentor: jest.fn().mockResolvedValue({ success: true }),
+jest.mock('@/lib/plaud', () => ({
+  fetchPlaudImports: jest.fn().mockResolvedValue([]), porUbicar: () => [], fetchTranscriptOfSession: jest.fn().mockResolvedValue(null),
 }));
+jest.mock('@/lib/admin/actions', () => ({ adminUpdateActionPlan: jest.fn().mockResolvedValue({ success: true }) }));
+jest.mock('@/components/admin/TrackingCalendar', () => ({ TrackingCalendar: () => null }));
+jest.mock('@/components/memory', () => ({ AdminNotesCard: () => null, ConversationTimeline: () => null }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+/* eslint-disable @typescript-eslint/no-require-imports */
 const HoyScreen = require('@/app/admin/index').default;
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+const ClienteScreen = require('@/app/admin/cliente/[id]').default;
 const { AdminRoleProvider } = require('@/hooks/use-admin-role');
+const { adminUpdateActionPlan } = require('@/lib/admin/actions');
+/* eslint-enable @typescript-eslint/no-require-imports */
 
-describe('Hoy (admin) — render smoke', () => {
-  it('panel completo: tablero + asignación de mentores con el cliente, sin throw', async () => {
+describe('Hoy', () => {
+  it('una decisión a la vez; dejarla pasa a la siguiente y al final se acaba', async () => {
     render(<AdminRoleProvider role="admin" fullPanel><HoyScreen /></AdminRoleProvider>);
-    await waitFor(() => expect(screen.getByText('Mentores y asignación')).toBeTruthy());
-    expect(screen.getAllByText('Ana').length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getByText(/Ana\.$/)).toBeTruthy());
+    expect(screen.queryByText('Alguien reportó una publicación.')).toBeNull();
+    fireEvent.press(screen.getByText('Dejar para después (1 de 2)'));
+    expect(screen.getByText('Alguien reportó una publicación.')).toBeTruthy();
+    fireEvent.press(screen.getByText('Dejar para después (2 de 2)'));
+    expect(screen.getByText('Eso era todo por hoy.')).toBeTruthy();
+  });
+});
+
+describe('Cliente', () => {
+  it('la portada dice cómo hablarle y lleva a preparar', async () => {
+    mockParams = { id: 'u1' };
+    render(<AdminRoleProvider role="admin" fullPanel><ClienteScreen /></AdminRoleProvider>);
+    await waitFor(() => expect(screen.getByText('Ana Ruiz.')).toBeTruthy());
+    expect(screen.getByText('Directo y corto.')).toBeTruthy();
+    fireEvent.press(screen.getByText('PREPARAR LA MENTORÍA'));
+    expect(mockPush).toHaveBeenCalledWith('/admin/cliente/u1?v=prep');
   });
 
-  it('vista simple: solo el tablero, sin la asignación', () => {
-    render(<AdminRoleProvider role="admin"><HoyScreen /></AdminRoleProvider>);
-    expect(screen.queryByText('Mentores y asignación')).toBeNull();
+  it('la ficha muestra lo que falta y aprobarla confirma los acuerdos', async () => {
+    mockParams = { id: 'u1', v: 'ficha', s: 's1', revisar: '1' };
+    render(<AdminRoleProvider role="admin" fullPanel><ClienteScreen /></AdminRoleProvider>);
+    await waitFor(() => expect(screen.getByText('Semana 3.')).toBeTruthy());
+    expect(screen.getByText('Llamar al socio')).toBeTruthy();
+    expect(screen.getAllByText('Por llenar').length).toBe(3);
+    fireEvent.press(screen.getByText('APROBAR LA FICHA'));
+    await waitFor(() => expect(screen.getByText('Listo.')).toBeTruthy());
+    expect(adminUpdateActionPlan).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: 's1', actionPlan: [expect.objectContaining({ text: 'Llamar al socio', source: 'manual' })],
+    }));
+  });
+
+  it('a un mentor no se le finge que el cliente no registró', async () => {
+    mockParams = { id: 'u1', v: 'como' };
+    render(<AdminRoleProvider role="mentor"><ClienteScreen /></AdminRoleProvider>);
+    await waitFor(() => expect(screen.getByText('Su registro diario es privado.')).toBeTruthy());
   });
 });

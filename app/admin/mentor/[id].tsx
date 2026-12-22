@@ -1,54 +1,35 @@
 /**
- * Espacio del Mentor — modo simple, un cliente a la vez.
- *
- * El mentor escribe: notas de sesión con autosave (nunca hay que acordarse de
- * guardar), el plan de acción de la semana, y un copiloto de IA que trae la
- * agenda + el briefing del cliente y responde en contexto. El dossier
- * completo (`/admin/usuarios/[id]`) queda a un toque, para todo lo demás.
+ * La sesión — el mentor escribe o pega; se guarda solo y LLENAR LA FICHA la
+ * reparte en las ocho partes. Preguntarle a la IA es otra vista de la MISMA
+ * pantalla: así lo que se está escribiendo nunca se desmonta a medias.
  */
 
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { TrackingCalendar } from '@/components/admin/TrackingCalendar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable,
-  ScrollView, StyleSheet, Text, TextInput, View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 
 import { ENV } from '@/app/config/env';
-import { LensTabs, type Lens } from '@/components/focus-deck';
-import { PremiumCard, useScreen } from '@/components/polaris';
-import ErrorState from '@/components/ErrorState';
-import { ConversationTimeline, ProfileSynopsisCard } from '@/components/memory';
-import { DigestBody, ForSessionCard } from '@/components/mentor-prep';
-import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
+import { Boton, Campo, Cargando, Discreto, Lista, Marcar, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
-import { useAdminRole, useFullPanel } from '@/hooks/use-admin-role';
+import { useAdminRole } from '@/hooks/use-admin-role';
 import { parseAIList, PLAN_PROMPT_TAIL } from '@/hooks/use-mentorship';
 import { TOTAL_WEEKS } from '@/data/mentorship';
 import { logSilentError } from '@/lib/observability';
 import { deskClientId, deskWeek, splitWeekSessions } from '@/lib/mentorDeskLogic';
-import { nextInDeskQueue } from '@/lib/admin/deskLogic';
 import { mergeAutoPlan } from '@/lib/mentorDeskLogic';
 import { fetchSessionDigests, type SessionDigestRow } from '@/lib/memory';
 import { streamClientDesk, type ClientDeskContext, type CopilotTurn } from '@/lib/adminCopilot';
-import { adminUpdateActionPlan, adminUpsertSessionNote, deleteUserProfile, getTeamPassword, setUserPassword } from '@/lib/admin/actions';
-import { showAlert } from '@/lib/confirm';
+import { adminUpdateActionPlan, adminUpsertSessionNote } from '@/lib/admin/actions';
 import {
   fetchUserDetail, fetchUserMentorship, fetchUserMemory,
   type AdminMentorshipSession, type UserMemoryBundle,
 } from '@/lib/admin/queries';
 import type { AdminUserDetail } from '@/lib/admin/types';
-import { fetchUserExecution, insertTask, stableId, updateTask, type ExecutionBundle, type MentorTask } from '@/lib/mentorExecution';
+import { fetchUserExecution, updateTask, type ExecutionBundle, type MentorTask } from '@/lib/mentorExecution';
 import { deriveStatus } from '@/lib/mentorExecutionLogic';
 import { extractSection, splitList } from '@/lib/memoryLogic';
 
-const MOMENTUM_LABEL: Record<string, string> = {
-  rising: 'en ascenso', stable: 'estable', fragile: 'frágil', declining: 'en caída', critical: 'crítico',
-};
-const CHAT_QUICK = ['¿Qué confronto hoy?', 'Dame 3 preguntas para la sesión', 'Resume su semana'];
+const PREGUNTAS = ['¿Qué confronto hoy?', 'Resume su semana', 'Dame tres preguntas para la sesión'];
 // Última vez que se INTENTÓ auto-regenerar el briefing de cada cliente, en este
 // módulo (sobrevive a remounts de la pantalla, se resetea al recargar la app).
 // Sin este guard, cada vez que el mentor abre/cierra el Espacio dispara una
@@ -87,9 +68,6 @@ function normalizePlan(arr: unknown[], week: number | null): NormalizedPlanItem[
     return { text: planItemLabel(it), week: o.week ?? week, source: o.source ?? 'manual', done: Boolean(o.done) };
   });
 }
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
-}
 // Copiloto de sesión (Fase 3 del plan — "reparte en los apartados"): si la
 // respuesta trae un bloque ===ACCIONES=== (instrucción en buildClientDeskPrompt,
 // lib/adminCopilot.ts), se parsea con los MISMOS extractSection/splitList que ya
@@ -116,57 +94,26 @@ function mergeDeskSession(prev: AdminMentorshipSession[], week: number, text: st
 }
 
 export default function MentorDeskScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  return <MentorSpace userId={id} />;
-}
-
-/**
- * El Espacio del Mentor como pieza: pantalla propia en el teléfono (ruta
- * /admin/mentor/[id]) y panel lateral del tablero en escritorio (`embedded`),
- * igual que el panel de alumno de LifeFlow.
- */
-export function MentorSpace({
-  userId, embedded = false, onClose, onNext,
-}: { userId: string; embedded?: boolean; onClose?: () => void; onNext?: () => void }) {
-  const sc = useScreen();
+  const { id: userId, v } = useLocalSearchParams<{ id: string; v?: string }>();
   const router = useRouter();
-  const safeInsets = useSafeAreaInsets();
-  const insets = embedded ? { top: 0, bottom: 0, left: 0, right: 0 } : safeInsets;
-  const fullPanel = useFullPanel();
-  const wide = sc.isDesktop && !embedded;
   const { userId: adminId, state } = useLifeFlow();
   const role = useAdminRole();
 
   const [client, setClient] = useState<AdminUserDetail | null>(null);
-  // Contraseña nueva (solo admin): la actual no se puede ver, solo reemplazar.
-  const [pwOpen, setPwOpen] = useState(false);
-  const [pw, setPw] = useState('');
-  const [pwBusy, setPwBusy] = useState(false);
-  // La que puso el equipo (visible hasta que el cliente ponga la suya). undefined = cargando.
-  const [teamPw, setTeamPw] = useState<{ password: string | null; setAt: string | null } | undefined>(undefined);
   const [sessions, setSessions] = useState<AdminMentorshipSession[]>([]);
   const [execution, setExecution] = useState<ExecutionBundle>({ tasks: [], scores: null, reviews: [], prep: null });
   const [memory, setMemory] = useState<UserMemoryBundle>({ profile: null, summaries: [], briefing: null, notes: [] });
   const [loading, setLoading] = useState(true);
-  const [genBrief, setGenBrief] = useState(false);
-  const [briefError, setBriefError] = useState<string | null>(null);
+  const [vista, setVista] = useState<'sesion' | 'ia'>(v === 'ia' ? 'ia' : 'sesion');
+  const [llenando, setLlenando] = useState(false);
 
   const [week, setWeek] = useState(1);
   const [text, setText] = useState('');
   const [saveState, setSaveState] = useState<SaveState>('idle');
-  const [expandedPrev, setExpandedPrev] = useState<Set<string>>(new Set());
-  // Simplificación en 3 zonas (Fase 4 del plan): notas anteriores y línea de
-  // tiempo eran listas siempre visibles compitiendo con lo que el mentor
-  // necesita ESTA sesión — ahora quedan detrás de "Ver historia", cerradas
-  // por defecto.
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [timelineOpen, setTimelineOpen] = useState(false);
-  const [synopsisOpen, setSynopsisOpen] = useState(false);
 
   const [planBusy, setPlanBusy] = useState(false);
   const [planGenBusy, setPlanGenBusy] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
-  const [planDraftOpen, setPlanDraftOpen] = useState(false);
   const [planItemText, setPlanItemText] = useState('');
   const [taskBusy, setTaskBusy] = useState<string | null>(null);
 
@@ -174,12 +121,9 @@ export function MentorSpace({
   const [chatInput, setChatInput] = useState('');
   const [chatStreaming, setChatStreaming] = useState(false);
   const [chatStreamText, setChatStreamText] = useState('');
-  // Índice de la burbuja cuyas ===ACCIONES=== se están aplicando — deshabilita
-  // AMBOS botones de esa burbuja mientras dura, ninguna otra.
-  const [applyingChat, setApplyingChat] = useState<number | null>(null);
+  const [applyingChat, setApplyingChat] = useState(false);
   const [chatApplyError, setChatApplyError] = useState<string | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
-  const chatScrollRef = useRef<ScrollView | null>(null);
 
   // Semana visible en refs (no state) para que el autosave siempre lea la última
   // — un debounce/blur/unmount puede disparar después de que el usuario ya
@@ -204,7 +148,8 @@ export function MentorSpace({
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const [digests, setDigests] = useState<Map<string, SessionDigestRow>>(new Map());
-  const [splitting, setSplitting] = useState(false);
+  // El reparto en curso: LLENAR LA FICHA espera al mismo, no lanza otro.
+  const splitRunRef = useRef<Promise<void> | null>(null);
   const [splitFailed, setSplitFailed] = useState(false);
   const autoSplitTriedRef = useRef<Set<string>>(new Set());
 
@@ -224,7 +169,6 @@ export function MentorSpace({
     const lastAttempt = briefingRegenAttempts.get(uid) ?? 0;
     if (Date.now() - lastAttempt < BRIEFING_REGEN_COOLDOWN_MS) return;
     briefingRegenAttempts.set(uid, Date.now());
-    setGenBrief(true);
     try {
       const { generateAdminBriefing } = await import('@/lib/memorySummarizer');
       const result = await generateAdminBriefing(uid, { userName: clientName });
@@ -233,8 +177,6 @@ export function MentorSpace({
       }
     } catch (e) {
       logSilentError('mentorDesk.autoBriefing', e);
-    } finally {
-      if (latestRef.current.userId === uid) setGenBrief(false);
     }
   }, []);
 
@@ -293,8 +235,8 @@ export function MentorSpace({
       if (summarizedRef.current.get(sessionId) === notes) return;
       summarizedRef.current.set(sessionId, notes);
       briefingRegenAttempts.set(uid, Date.now());
-      if (latestRef.current.userId === uid) { setGenBrief(true); setSplitting(true); setSplitFailed(false); }
-      void (async () => {
+      if (latestRef.current.userId === uid) setSplitFailed(false);
+      splitRunRef.current = (async () => {
         try {
           const { summarizeMentorNotes } = await import('@/lib/memorySummarizer');
           const result = await summarizeMentorNotes(uid, notes, { sessionId, week: w, userName });
@@ -315,14 +257,15 @@ export function MentorSpace({
           }
           if (latestRef.current.userId === uid) {
             setDigests((prev) => new Map(prev).set(sessionId, { session_id: sessionId, user_id: uid, week: w, ...result.digest }));
-            setMemory(await fetchUserMemory(uid));
           }
+          // El briefing nuevo llega después: la ficha no lo espera.
+          void result.briefing.then(async (b) => {
+            if (b && latestRef.current.userId === uid) setMemory(await fetchUserMemory(uid));
+          });
         } catch (e) {
           summarizedRef.current.delete(sessionId);
           if (latestRef.current.userId === uid) setSplitFailed(true);
           logSilentError('mentorDesk.notesSummary', e);
-        } finally {
-          if (latestRef.current.userId === uid) { setGenBrief(false); setSplitting(false); }
         }
       })();
     };
@@ -341,10 +284,10 @@ export function MentorSpace({
     scheduleNotesSummary(userId, week, draft.id, draft.notes, 0);
   }, [loading, userId, week, sessions, digests, scheduleNotesSummary]);
 
-  const persist = useCallback(async (w: number, t: string) => {
+  const persist = useCallback(async (w: number, t: string): Promise<string | null> => {
     const { adminId: aId, userId: uId } = latestRef.current;
-    if (!aId || !uId) return;
-    if (inFlightRef.current) { pendingRef.current = { week: w, text: t }; return; }
+    if (!aId || !uId) return null;
+    if (inFlightRef.current) { pendingRef.current = { week: w, text: t }; return null; }
     inFlightRef.current = true;
     if (weekRef.current === w) setSaveState('saving');
     try {
@@ -355,9 +298,11 @@ export function MentorSpace({
       if (weekRef.current === w) setSaveState('saved');
       scheduleNotesSummary(uId, w, res.sessionId, t, pastedRef.current ? NOTES_PASTE_DELAY_MS : NOTES_SUMMARY_IDLE_MS);
       pastedRef.current = false;
+      return res.sessionId;
     } catch (e) {
       logSilentError('mentorDesk.autosave', e);
       if (weekRef.current === w) setSaveState('error');
+      return null;
     } finally {
       inFlightRef.current = false;
       const pending = pendingRef.current;
@@ -406,33 +351,18 @@ export function MentorSpace({
     notesExcerpt: text.slice(0, 500),
   }), [state.profile?.name, client?.name, week, execution.prep, memory.briefing, text]);
 
-  const nextClientId = embedded ? null : (userId ? nextInDeskQueue(userId) : null);
-
   const openTasks = useMemo(
     () => execution.tasks.filter((t) => { const st = deriveStatus(t); return st !== 'completed' && st !== 'canceled'; }).slice(0, 8),
     [execution.tasks],
   );
 
-  if (loading) {
-    return (
-      <View style={[sc.root, s.center]}>
-        <ActivityIndicator color={palette.goldText} size="large" />
-        <Text style={s.loadingText}>Cargando espacio del mentor...</Text>
-      </View>
-    );
-  }
-
-  // `client === null` tras terminar la carga (no durante) — pasa cuando
-  // fetchUserDetail no encuentra fila en user_progress para este user_id.
-  // Antes esto dejaba el spinner girando para siempre, sin mensaje.
+  if (loading) return <Cargando />;
+  // Sin fila para este id tras cargar: se dice, no se deja girando.
   if (!client) {
     return (
-      <View style={[sc.root, s.center]}>
-        <ErrorState message="No pudimos cargar este cliente. Puede que ya no exista o que no tengas acceso." onRetry={load} />
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Volver" style={s.errorBack}>
-          <Text style={s.errorBackText}>← VOLVER</Text>
-        </Pressable>
-      </View>
+      <Paso titulo="No pudimos abrir este cliente." detalle="Puede ser la conexión, o que ya no lo atiendas.">
+        <Boton label="INTENTAR DE NUEVO" onPress={() => { setLoading(true); load(); }} />
+      </Paso>
     );
   }
 
@@ -502,20 +432,15 @@ export function MentorSpace({
   };
   const addPlanItem = async () => {
     const t = planItemText.trim();
-    if (!t) { setPlanDraftOpen(false); return; }
+    if (!t) return;
     const sessionId = await ensureSessionId();
     if (!sessionId) { setPlanError('No se pudo preparar la sesión.'); return; }
     await savePlanItems(sessionId, [...currentPlan, { text: t, week, source: 'manual', done: false }]);
     setPlanItemText('');
-    setPlanDraftOpen(false);
   };
   const togglePlanItem = (i: number) => {
     if (!currentSessionId) return;
     void savePlanItems(currentSessionId, currentPlan.map((p, j) => (j === i ? { ...p, done: !p.done } : p)));
-  };
-  const removePlanItem = (i: number) => {
-    if (!currentSessionId) return;
-    void savePlanItems(currentSessionId, currentPlan.filter((_, j) => j !== i));
   };
   const generatePlanWithNorman = async () => {
     const notes = (draftsRef.current.get(week) ?? text).trim();
@@ -568,27 +493,32 @@ export function MentorSpace({
     }
   };
 
-  const handleGenerateBriefing = async () => {
-    if (!userId) return;
-    setGenBrief(true);
-    setBriefError(null);
-    if (!ENV.aiProxyUrl) {
-      setBriefError(AI_NOT_CONFIGURED);
-      setGenBrief(false);
-      return;
+  // ── Llenar la ficha ───────────────────────────────────────────────────────
+  const verFicha = (sessionId: string) =>
+    router.push(`/admin/cliente/${userId}?v=ficha&s=${sessionId}&revisar=1` as never);
+  const llenarFicha = async () => {
+    if (llenando) return;
+    setLlenando(true); setSplitFailed(false);
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    const notas = draftsRef.current.get(week) ?? text;
+    while (inFlightRef.current) await new Promise((r) => setTimeout(r, 100)); // un autosave en vuelo termina primero
+    const guardada = notas === (savedRef.current.get(week) ?? '') ? currentSessionId : null;
+    const sessionId = guardada ?? await persist(week, notas);
+    if (!sessionId) { setLlenando(false); return; } // el aviso de "no se guardó" ya está en pantalla
+    // Ya repartida y sin cambios: no se vuelve a pagar ni se pisa lo corregido a mano.
+    const lista = guardada && digests.has(sessionId) && !summaryJobRef.current;
+    if (!lista && ENV.aiProxyUrl && notas.trim().length >= NOTES_SUMMARY_MIN_CHARS) {
+      if (!summaryJobRef.current) scheduleNotesSummary(userId, week, sessionId, notas);
+      if (summaryTimerRef.current) clearTimeout(summaryTimerRef.current);
+      summaryJobRef.current?.();
+      await splitRunRef.current;
+      if (!summarizedRef.current.has(sessionId)) { setLlenando(false); return; } // falló: splitFailed lo dice
     }
-    try {
-      const { generateAdminBriefing } = await import('@/lib/memorySummarizer');
-      const result = await generateAdminBriefing(userId, { userName: client.name });
-      if (!result) { setBriefError('No se pudo generar el briefing — reintenta.'); return; }
-      setMemory(await fetchUserMemory(userId));
-    } finally {
-      setGenBrief(false);
-    }
+    setLlenando(false);
+    verFicha(sessionId);
   };
 
   // ── Copiloto de sesión ────────────────────────────────────────────────────
-  const chatScrollDown = () => requestAnimationFrame(() => chatScrollRef.current?.scrollToEnd({ animated: true }));
   const sendChat = async (t = chatInput) => {
     const clean = t.trim();
     if (!clean || chatStreaming) return;
@@ -597,27 +527,22 @@ export function MentorSpace({
     setChatTurns(history);
     setChatStreaming(true);
     setChatStreamText('');
-    chatScrollDown();
     const controller = new AbortController();
     chatAbortRef.current = controller;
     let full = '';
     try {
-      await streamClientDesk(deskContext, clean, chatTurns, (d) => { full += d; setChatStreamText(full); chatScrollDown(); }, controller.signal);
+      await streamClientDesk(deskContext, clean, chatTurns, (d) => { full += d; setChatStreamText(full); }, controller.signal);
     } catch { /* abort o error: conservamos el parcial */ }
-    setChatTurns((prev) => [...prev, { role: 'assistant', text: full || '…' }]);
+    setChatTurns((prev) => [...prev, { role: 'assistant', text: full || 'La IA no respondió. Inténtalo de nuevo.' }]);
     setChatStreaming(false);
     setChatStreamText('');
     chatAbortRef.current = null;
-    chatScrollDown();
   };
 
-  // Distribución con un toque (Fase 3 del plan): la IA propone en el chat,
-  // el mentor decide con el botón — nada se aplica solo. Mismo camino que ya
-  // usa el plan manual (ensureSessionId + savePlanItems) y las tareas
-  // (insertTask, mismo patrón que normalizeSources en mentorExecution.ts).
-  const applyActionsToPlan = async (turnIndex: number, actions: string[]) => {
-    if (applyingChat !== null) return;
-    setApplyingChat(turnIndex);
+  // La IA propone acuerdos; el mentor decide con el botón. Nada se aplica solo.
+  const sumarAlPlan = async (actions: string[]) => {
+    if (applyingChat) return;
+    setApplyingChat(true);
     setChatApplyError(null);
     try {
       const sessionId = await ensureSessionId();
@@ -626,594 +551,107 @@ export function MentorSpace({
         ...currentPlan,
         ...actions.map((a) => ({ text: a, week, source: 'copilot', done: false })),
       ]);
+      setVista('sesion');
     } finally {
-      setApplyingChat(null);
-    }
-  };
-  const applyActionsToTasks = async (turnIndex: number, actions: string[]) => {
-    if (applyingChat !== null) return;
-    const { userId: uId } = latestRef.current;
-    if (!uId) return;
-    setApplyingChat(turnIndex);
-    setChatApplyError(null);
-    try {
-      for (const a of actions) {
-        await insertTask({
-          user_id: uId,
-          title: a,
-          category: 'accountability',
-          source_type: 'copilot',
-          source_id: stableId('cop', a),
-          priority: 'medium',
-          status: 'not_started',
-          // El mentor clicó CREAR TAREAS — ya es aprobación, a diferencia de
-          // los ai_suggested silenciosos de normalizeSources.
-          mentor_review_status: 'approved',
-        });
-      }
-      setExecution(await fetchUserExecution(uId));
-    } catch (e) {
-      logSilentError('mentorDesk.applyActionsToTasks', e);
-      setChatApplyError('No se pudieron crear las tareas.');
-    } finally {
-      setApplyingChat(null);
+      setApplyingChat(false);
     }
   };
 
-  // "Sesiones anteriores" = todas las demás con notas, de cualquier semana: al
-  // contar la semana real, las notas de semanas pasadas no pueden desaparecer.
-  const currentDraft = splitWeekSessions(sessions, week).draft;
-  const previous = sessions.filter((x) => x !== currentDraft && x.notes?.trim());
-  const weekChips = [week - 1, week, week + 1].filter((w) => w >= 1 && w <= TOTAL_WEEKS);
-  const momentum = execution.scores?.weekly_momentum_state;
-
-  // Lo que la IA repartió de las notas de ESTA semana: qué se habló, qué puede
-  // mejorar y los compromisos (que ya están en el Plan). Solo staff lo ve.
-  const renderDigest = () => {
-    const sid = splitWeekSessions(sessions, week).draft?.id;
-    const d = sid ? digests.get(sid) : undefined;
-    if (!d && !splitting) {
-      if (!ENV.aiProxyUrl || text.trim().length < NOTES_SUMMARY_MIN_CHARS) return null;
-      if (splitFailed) {
-        return <Text style={s.digestHint}>La IA no pudo repartir esta sesión. Revisa que la IA esté autorizada (AUTORIZO · ACTIVAR IA) y vuelve a escribir para reintentar.</Text>;
-      }
-      return <Text style={s.digestHint}>Cuando dejes de escribir (o pegues la sesión), la IA la reparte aquí.</Text>;
-    }
-    // Mismo cuerpo callado que el dossier: resumen + qué mejorar; lo hablado
-    // plegado. Los compromisos ya están en el Plan — no se repiten aquí.
+  if (vista === 'ia') {
+    const ultima = chatStreaming ? null : chatTurns.filter((x) => x.role === 'assistant').at(-1)?.text ?? null;
+    const pregunta = chatTurns.filter((x) => x.role === 'user').at(-1)?.text;
+    const respuesta = chatStreaming ? chatStreamText || 'Pensando…' : ultima;
+    const acciones = ultima ? chatActions(ultima) : [];
     return (
-      <View style={s.digestCard} accessibilityLabel="Sesión repartida por la IA">
-        <View style={s.digestHeader}>
-          <Text style={s.quietTitle}>La sesión, repartida</Text>
-          {splitting && <Text style={s.digestBusy}>Repartiendo…</Text>}
-        </View>
-        {d && <DigestBody digest={d} />}
-        {d && d.commitments.length > 0 && (
-          <Text style={s.digestHint}>{d.commitments.length} compromisos pasaron al Plan.</Text>
-        )}
-      </View>
-    );
-  };
-
-  const renderEditor = () => (
-    <View>
-      <View style={s.editorTopRow}>
-        <View style={s.weekChips}>
-          {weekChips.map((w) => (
-            <Pressable
-              key={w} onPress={() => selectWeek(w)}
-              style={[s.weekChip, w === week && s.weekChipOn]}
-              accessibilityRole="button" accessibilityState={{ selected: w === week }} accessibilityLabel={`Semana ${w}`}>
-              <Text style={[s.weekChipText, w === week && s.weekChipTextOn]}>Sem {w}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {saveState === 'saving' && <Text style={s.saveIndicator}>Guardando…</Text>}
-        {saveState === 'saved' && <Text style={[s.saveIndicator, { color: palette.success }]}>Guardado</Text>}
-        {saveState === 'error' && (
-          <Pressable onPress={retrySave} hitSlop={6} accessibilityRole="button" accessibilityLabel="Reintentar guardado">
-            <Text style={[s.saveIndicator, { color: palette.danger }]}>No se guardó — reintentar</Text>
-          </Pressable>
-        )}
-      </View>
-      <PremiumCard style={s.editorCard}>
-        <TextInput
-          value={text}
-          onChangeText={applyText}
-          onBlur={onBlurEditor}
-          placeholder="Escribe lo de la sesión: qué se trabajó, mejoras, compromisos…"
-          placeholderTextColor={palette.smoke}
-          multiline
-          textAlignVertical="top"
-          style={[s.editorInput, { minHeight: sc.isDesktop ? 420 : 280 }]}
-          accessibilityLabel="Notas de la sesión"
-        />
-      </PremiumCard>
-      {renderDigest()}
-      {previous.length > 0 && (
-        <View style={{ marginTop: spacing.md }}>
-          <Pressable
-            onPress={() => setHistoryOpen((v) => !v)}
-            style={s.historyToggle} hitSlop={6}
-            accessibilityRole="button" accessibilityLabel={`Ver historia, ${previous.length} sesiones anteriores`}>
-            <MaterialIcons name={historyOpen ? 'expand-less' : 'expand-more'} size={16} color={palette.smoke} />
-            <Text style={s.historyToggleText}>Sesiones anteriores ({previous.length})</Text>
-          </Pressable>
-          {historyOpen && (
-            <View style={{ gap: 4, marginTop: spacing.xs }}>
-              {previous.map((sess) => {
-                const open = expandedPrev.has(sess.id);
-                const firstLine = sess.notes?.split('\n')[0] || '(sin notas)';
-                return (
-                  <Pressable
-                    key={sess.id}
-                    onPress={() => setExpandedPrev((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(sess.id)) next.delete(sess.id); else next.add(sess.id);
-                      return next;
-                    })}
-                    style={s.prevRow}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Sesión semana ${sess.week ?? '—'}. ${open ? 'Contraer' : 'Expandir'}`}>
-                    <Text style={s.prevMeta}>
-                      Semana {sess.week ?? '—'} ·{sess.session_date ? formatDate(sess.session_date) : formatDate(sess.created_at)}
-                    </Text>
-                    <Text style={s.prevText} numberOfLines={open ? undefined : 1}>{open ? (sess.notes || '(sin notas)') : firstLine}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Paso
+          titulo="¿Qué quieres saber?"
+          volver={v === 'ia' ? true : () => setVista('sesion')}
+          pie={role === 'mentor' ? <Nota>La IA no ve sus registros diarios ni su riesgo de irse: eso es solo de administración.</Nota> : null}>
+          {respuesta ? (
+            <>
+              <Partes partes={[[pregunta ?? 'Respuesta', chatDisplayText(respuesta)]]} />
+              {ultima && (
+                <Boton
+                  label="LLEVARLO A LA SESIÓN"
+                  onPress={() => { const x = chatDisplayText(ultima); applyText(text ? `${text}\n\n${x}` : x); setVista('sesion'); }}
+                />
+              )}
+              {acciones.length > 0 && (
+                <Discreto
+                  label={`Sumar ${acciones.length === 1 ? 'el acuerdo que propone' : `los ${acciones.length} acuerdos que propone`}`}
+                  disabled={applyingChat}
+                  onPress={() => { void sumarAlPlan(acciones); }}
+                />
+              )}
+              {chatStreaming && <Discreto label="Detener" onPress={() => chatAbortRef.current?.abort()} />}
+              {chatApplyError && <Nota error>{chatApplyError}</Nota>}
+            </>
+          ) : (
+            <Lista items={PREGUNTAS.map((q) => ({ titulo: q, onPress: () => { void sendChat(q); } }))} />
           )}
-        </View>
-      )}
-    </View>
-  );
-
-  const renderPlan = () => (
-    <PremiumCard style={s.sideCard}>
-      <Text style={s.quietTitle}>Plan · semana {week}</Text>
-      {planError && <Text style={s.planError}>{planError}</Text>}
-      {chatApplyError && <Text style={s.planError}>{chatApplyError}</Text>}
-      {/* Lista unificada (ítem 12, Fase 4): antes eran 2 secciones con 2
-          títulos — "PLAN DE ACCIÓN" y "TAREAS ABIERTAS" — que el mentor no
-          distinguía. Misma fila, mismo checkbox; solo un tag chico marca el
-          origen cuando no es una acción manual (plan de la semana vs. tarea
-          de seguimiento del Execution OS). */}
-      {currentPlan.length === 0 && openTasks.length === 0 ? (
-        <Text style={s.emptyText}>Sin acciones todavía.</Text>
-      ) : (
-        <View style={{ gap: 6 }}>
-          {currentPlan.map((item, i) => (
-            <View key={`plan-${i}`} style={s.planRow}>
-              <Pressable
-                onPress={() => togglePlanItem(i)} disabled={planBusy} hitSlop={6}
-                accessibilityRole="checkbox" accessibilityState={{ checked: item.done }} accessibilityLabel={`Marcar acción ${item.text}`}>
-                <MaterialIcons name={item.done ? 'check-circle' : 'radio-button-unchecked'} size={16} color={item.done ? palette.success : palette.goldText} />
-              </Pressable>
-              <Text style={[s.planText, item.done && s.planTextDone]} numberOfLines={2}>{item.text}</Text>
-              <Pressable onPress={() => removePlanItem(i)} disabled={planBusy} hitSlop={6} accessibilityRole="button" accessibilityLabel="Quitar acción">
-                <MaterialIcons name="close" size={14} color={palette.smoke} />
-              </Pressable>
-            </View>
-          ))}
-          {openTasks.map((t) => (
-            <View key={`task-${t.id}`} style={s.planRow}>
-              <Pressable
-                onPress={() => toggleTask(t)} disabled={taskBusy === t.id} hitSlop={6}
-                accessibilityRole="checkbox" accessibilityState={{ checked: false }} accessibilityLabel={`Marcar tarea completada: ${t.title}`}>
-                {taskBusy === t.id
-                  ? <ActivityIndicator size={16} color={palette.goldText} />
-                  : <MaterialIcons name="radio-button-unchecked" size={16} color={palette.smoke} />}
-              </Pressable>
-              <Text style={s.planText} numberOfLines={2}>{t.title}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {planDraftOpen ? (
-        <View style={s.planAddRow}>
-          <TextInput
-            value={planItemText}
-            onChangeText={setPlanItemText}
-            placeholder="Nueva acción…"
-            placeholderTextColor={palette.smoke}
-            style={s.planAddInput}
-            autoFocus
-            onSubmitEditing={addPlanItem}
-          />
-          <Pressable onPress={addPlanItem} hitSlop={6} accessibilityRole="button" accessibilityLabel="Agregar acción">
-            <MaterialIcons name="check" size={18} color={palette.goldText} />
-          </Pressable>
-        </View>
-      ) : (
-        <View style={s.planActionsRow}>
-          <Pressable
-            onPress={() => { setPlanItemText(''); setPlanDraftOpen(true); }} disabled={planBusy}
-            style={s.planActionBtn} accessibilityRole="button" accessibilityLabel="Agregar acción al plan">
-            <MaterialIcons name="add" size={14} color={palette.goldText} />
-            <Text style={s.planActionText}>Acción</Text>
-          </Pressable>
-          <Pressable
-            onPress={generatePlanWithNorman} disabled={planGenBusy || !text.trim()}
-            style={[s.planActionBtn, (planGenBusy || !text.trim()) && { opacity: 0.4 }]}
-            accessibilityRole="button" accessibilityLabel="Generar plan con Norman">
-            {planGenBusy ? <ActivityIndicator size={12} color={palette.goldText} /> : <MaterialIcons name="auto-awesome" size={14} color={palette.goldText} />}
-            <Text style={s.planActionText}>Plan con Norman</Text>
-          </Pressable>
-        </View>
-      )}
-    </PremiumCard>
-  );
-
-  const renderIA = () => (
-    <View style={{ gap: spacing.md }}>
-      {/* Un mentor restringido (no-admin) no tiene RLS sobre user_intelligence
-          ni las tablas de Confrontation OS — a propósito, esa es la frontera
-          de privacidad que fija la migración 20260822 (el dossier completo NO
-          se toca desde el rango mentor). Antes esto degradaba en silencio
-          (churn=0, fricciones=[]) y parecía que el cliente estaba perfecto.
-          Ahora se dice explícito, en vez de fingir que no falta nada. */}
-      {role === 'mentor' && (
-        <Text style={s.mentorScopeNote}>
-          Como mentor ves agenda y briefing calculados sin riesgo de abandono ni fricciones DIJO-vs-HIZO — esas dos señales requieren acceso de admin.
-        </Text>
-      )}
-      {/* Una sola tarjeta (ítem 12, Fase 4): antes eran 3 tarjetas con su
-          propio borde diciendo cosas parecidas (agenda, briefing, síntesis)
-          — el mentor no sabía por cuál empezar. `style` embebido (agregado a
-          los 3 componentes compartidos, opcional — el dossier no lo pasa y
-          se ve exactamente igual que siempre) les quita el chrome propio;
-          el chrome único lo pone esta tarjeta. */}
-      {/* La misma tarjeta que PREPARAR del dossier: qué confrontar y qué
-          preguntar, sin agenda de números ni píldoras de riesgo. */}
-      <ForSessionCard briefing={memory.briefing} generating={genBrief} error={briefError} onGenerate={handleGenerateBriefing} />
-      {/* El mes del cliente de un vistazo: qué hizo cada día. */}
-      <TrackingCalendar userId={userId} />
-      <View>
-        <Pressable
-          onPress={() => setSynopsisOpen((v) => !v)}
-          style={s.historyToggle} hitSlop={6}
-          accessibilityRole="button" accessibilityState={{ expanded: synopsisOpen }}>
-          <MaterialIcons name={synopsisOpen ? 'expand-less' : 'expand-more'} size={16} color={palette.smoke} />
-          <Text style={s.historyToggleText}>Quién es {client.name}</Text>
-        </Pressable>
-        {synopsisOpen && <ProfileSynopsisCard profile={memory.profile} variant="admin" />}
-      </View>
-
-      {memory.summaries.length > 0 && (
-        <View>
-          <Pressable
-            onPress={() => setTimelineOpen((v) => !v)}
-            style={s.historyToggle} hitSlop={6}
-            accessibilityRole="button" accessibilityLabel={`Ver línea de tiempo, ${memory.summaries.length} conversaciones`}>
-            <MaterialIcons name={timelineOpen ? 'expand-less' : 'expand-more'} size={16} color={palette.smoke} />
-            <Text style={s.historyToggleText}>Conversaciones anteriores ({memory.summaries.length})</Text>
-          </Pressable>
-          {timelineOpen && <ConversationTimeline summaries={memory.summaries} variant="admin" />}
-        </View>
-      )}
-
-      <PremiumCard style={s.sideCard}>
-        <Text style={s.quietTitle}>Copiloto</Text>
-        <ScrollView ref={chatScrollRef} style={s.chatScroll} showsVerticalScrollIndicator={false}>
-          {chatTurns.length === 0 && !chatStreaming && (
-            <Text style={s.emptyText}>Pregunta qué confrontar, qué preguntar, o pide un resumen de la semana.</Text>
-          )}
-          {chatTurns.map((t, i) => {
-            const displayText = t.role === 'assistant' ? chatDisplayText(t.text) : t.text;
-            const actions = t.role === 'assistant' ? chatActions(t.text) : [];
-            const busy = applyingChat === i;
-            return (
-              <View key={i} style={[s.bubble, t.role === 'user' ? s.bubbleUser : s.bubbleAI]}>
-                <Text style={t.role === 'user' ? s.bubbleUserText : s.bubbleAIText}>{displayText}</Text>
-                {t.role === 'assistant' && (
-                  <View style={s.bubbleActionsRow}>
-                    <Pressable
-                      onPress={() => applyText(text ? `${text}\n\n${displayText}` : displayText)}
-                      hitSlop={6} style={s.useInNotes} accessibilityRole="button" accessibilityLabel="Usar en notas">
-                      <MaterialIcons name="content-paste" size={12} color={palette.goldText} />
-                      <Text style={s.useInNotesText}>Usar en notas</Text>
-                    </Pressable>
-                    {/* Distribución con un toque — solo aparece si el copiloto
-                        propuso ===ACCIONES===. La IA propone, el mentor
-                        decide: nada se aplica sin este clic. */}
-                    {actions.length > 0 && (
-                      <>
-                        <Pressable
-                          onPress={() => applyActionsToPlan(i, actions)}
-                          disabled={busy}
-                          hitSlop={6} style={[s.useInNotes, busy && { opacity: 0.5 }]}
-                          accessibilityRole="button" accessibilityLabel={`Añadir ${actions.length} acciones al plan`}>
-                          <MaterialIcons name="playlist-add" size={12} color={palette.goldText} />
-                          <Text style={s.useInNotesText}>Añadir al plan ({actions.length})</Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => applyActionsToTasks(i, actions)}
-                          disabled={busy}
-                          hitSlop={6} style={[s.useInNotes, busy && { opacity: 0.5 }]}
-                          accessibilityRole="button" accessibilityLabel={`Crear ${actions.length} tareas`}>
-                          <MaterialIcons name="add-task" size={12} color={palette.goldText} />
-                          <Text style={s.useInNotesText}>Crear tareas ({actions.length})</Text>
-                        </Pressable>
-                      </>
-                    )}
-                  </View>
-                )}
-              </View>
-            );
-          })}
-          {chatApplyError && <Text style={s.planError}>{chatApplyError}</Text>}
-          {chatStreaming && (
-            <View style={[s.bubble, s.bubbleAI]} accessibilityLiveRegion="polite">
-              <Text style={s.bubbleAIText}>{chatStreamText || '…'}</Text>
-            </View>
-          )}
-        </ScrollView>
-        {chatTurns.length === 0 && (
-          <View style={s.quickRow}>
-            {CHAT_QUICK.map((q) => (
-              <Pressable key={q} onPress={() => sendChat(q)} style={s.quickChip} accessibilityRole="button" accessibilityLabel={`Preguntar: ${q}`}>
-                <Text style={s.quickText}>{q}</Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-        <View style={s.chatInputRow}>
-          <TextInput
-            style={s.chatInput}
-            placeholder="Pregúntale al copiloto…"
-            placeholderTextColor={palette.smoke}
+          <Campo
+            label={respuesta ? 'Pregúntale otra cosa' : 'O escríbelo'}
             value={chatInput}
             onChangeText={setChatInput}
             editable={!chatStreaming}
-            onSubmitEditing={() => sendChat()}
             returnKeyType="send"
-            accessibilityLabel="Pregúntale al copiloto de sesión"
+            onSubmitEditing={() => { void sendChat(); }}
           />
-          <Pressable
-            onPress={() => (chatStreaming ? chatAbortRef.current?.abort() : sendChat())}
-            style={s.chatSendBtn} accessibilityRole="button" accessibilityLabel={chatStreaming ? 'Detener' : 'Enviar'}>
-            {chatStreaming ? <MaterialIcons name="stop" size={18} color={palette.ink} /> : <MaterialIcons name="arrow-upward" size={18} color={palette.ink} />}
-          </Pressable>
-        </View>
-      </PremiumCard>
-    </View>
-  );
-
-  return (
-    <KeyboardAvoidingView style={sc.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[s.header, { paddingTop: insets.top + 12 }]}>
-        <Pressable onPress={() => (onClose ? onClose() : router.back())} style={s.backBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={embedded ? 'Cerrar panel' : 'Volver'}>
-          <MaterialIcons name={embedded ? 'close' : 'arrow-back'} size={22} color={palette.ash} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={s.headerName} numberOfLines={1}>{client.name}</Text>
-          {/* Texto plano, no píldoras. Sin protocolo iniciado ni notas, "Semana 1"
-              no informa nada: se dice tal cual. */}
-          <Text style={s.headerSub} numberOfLines={1}>
-            {!client.created_at && !text.trim() && !sessions.some((x) => x.notes?.trim()) ? 'Sin primera sesión' : `Semana ${week}`}
-            {momentum ? ` · ${MOMENTUM_LABEL[momentum] ?? momentum}` : ''}
-          </Text>
-        </View>
-        {role === 'admin' && fullPanel && (
-          <Pressable
-            onPress={() => router.push(`/admin/usuarios/${userId}` as never)}
-            style={s.dossierLink} accessibilityRole="button" accessibilityLabel="Abrir dossier completo del cliente">
-            <Text style={s.dossierLinkText}>DOSSIER →</Text>
-          </Pressable>
-        )}
-        {role === 'admin' && (
-          <Pressable
-            onPress={() => {
-              const opening = !pwOpen;
-              setPwOpen(opening); setPw('');
-              if (opening) { setTeamPw(undefined); void getTeamPassword(userId).then(setTeamPw); }
-            }}
-            style={s.dossierLink} accessibilityRole="button" accessibilityLabel="Poner contraseña nueva al cliente">
-            <MaterialIcons name="lock-reset" size={20} color={palette.ash} />
-          </Pressable>
-        )}
-        {/* Eliminar: el servidor solo deja a un SuperAdmin o al mentor asignado. */}
-        <Pressable
-          onPress={() => showAlert(
-            'Eliminar perfil',
-            `Se borra para siempre la cuenta de ${client.name}: acceso, check-ins, mentorías, notas y datos de salud. No se puede deshacer.`,
-            [
-              { text: 'Cancelar', style: 'cancel' },
-              {
-                text: 'Eliminar',
-                style: 'destructive',
-                onPress: async () => {
-                  if (!adminId) return;
-                  const res = await deleteUserProfile({ adminId, userId });
-                  if (!res.success) { showAlert('No se pudo eliminar', res.error ?? 'Intenta de nuevo.'); return; }
-                  showAlert('Perfil eliminado', 'La cuenta y todos sus datos se borraron.');
-                  if (embedded && onClose) onClose(); else router.replace('/admin' as never);
-                },
-              },
-            ],
+          {!!chatInput.trim() && <Discreto label="Preguntar" disabled={chatStreaming} onPress={() => { void sendChat(); }} />}
+          {chatTurns.length > 2 && (
+            <Pliegue titulo="Lo que ya preguntaste">
+              <Partes partes={chatTurns.slice(0, -2).map((x) => [x.role === 'user' ? 'Preguntaste' : 'Respondió', chatDisplayText(x.text)] as const)} />
+            </Pliegue>
           )}
-          style={s.dossierLink} accessibilityRole="button" accessibilityLabel="Eliminar perfil del cliente">
-          <MaterialIcons name="delete-outline" size={20} color={palette.danger} />
-        </Pressable>
-        {/* SIGUIENTE: el próximo de la bandeja "Hoy" sin volver a la lista.
-            replace, no push — el atrás vuelve a Hoy, no recorre la cola. */}
-        {(onNext || nextClientId) && (
-          <Pressable
-            onPress={() => (onNext ? onNext() : router.replace(`/admin/mentor/${nextClientId}` as never))}
-            style={s.nextBtn} accessibilityRole="button" accessibilityLabel="Siguiente cliente">
-            <Text style={s.nextBtnText}>SIGUIENTE</Text>
-            <MaterialIcons name="arrow-forward" size={16} color={palette.goldText} />
-          </Pressable>
+        </Paso>
+      </KeyboardAvoidingView>
+    );
+  }
+
+  const semanas = [week - 1, week + 1].filter((w) => w >= 1 && w <= TOTAL_WEEKS);
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Paso
+        titulo={`Semana ${week}, hoy.`}
+        detalle={client.name}
+        pie={<Discreto label="Preguntarle a la IA" onPress={() => setVista('ia')} />}>
+        <Campo
+          label="Escribe o pega lo de la sesión"
+          value={text}
+          onChangeText={applyText}
+          onBlur={onBlurEditor}
+          editable={!llenando}
+          placeholder="Escribe lo de la sesión: de qué hablaron, qué descubrió, a qué se comprometió…"
+          multiline
+          style={{ minHeight: 260 }}
+        />
+        {saveState === 'error'
+          ? <><Nota error>No se guardó. Lo que escribiste sigue aquí.</Nota><Discreto label="Guardar de nuevo" onPress={retrySave} /></>
+          : <Nota>{saveState === 'saving' ? 'Guardando…' : saveState === 'saved' ? 'Guardado' : 'Se guarda solo mientras escribes.'}</Nota>}
+        <Boton label={llenando ? 'LLENANDO LA FICHA…' : 'LLENAR LA FICHA'} busy={llenando} disabled={!text.trim()} onPress={() => { void llenarFicha(); }} />
+        {llenando && <Nota>Tarda menos de un minuto.</Nota>}
+        {splitFailed && !llenando && (
+          <>
+            <Nota error>La IA no pudo leer la sesión. Tus notas están guardadas.</Nota>
+            {currentSessionId && <Discreto label="Llenar la ficha a mano" onPress={() => verFicha(currentSessionId)} />}
+          </>
         )}
-      </View>
-
-      {pwOpen && role === 'admin' && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: palette.line }}>
-          <View style={{ width: '100%', gap: 4 }}>
-            <Text style={{ fontFamily: Fonts.display, fontWeight: '700', fontSize: 11, letterSpacing: 1, color: palette.goldText }}>CONTRASEÑA</Text>
-            {teamPw === undefined ? (
-              <Text style={{ fontFamily: Fonts.sans, fontSize: 14, color: palette.smoke }}>Cargando…</Text>
-            ) : teamPw.password ? (
-              <>
-                <Text selectable style={{ fontFamily: Fonts.mono, fontSize: 18, color: palette.ivory }}>{teamPw.password}</Text>
-                <Text style={{ fontFamily: Fonts.sans, fontSize: 13, color: palette.smoke }}>
-                  La puso el equipo{teamPw.setAt ? ` el ${new Date(teamPw.setAt).toLocaleDateString('es')}` : ''}. Deja de verse cuando {client.name} ponga la suya.
-                </Text>
-              </>
-            ) : (
-              <Text style={{ fontFamily: Fonts.sans, fontSize: 14, color: palette.ash }}>
-                {client.name} eligió su propia contraseña: no se puede ver. Si no puede entrar, ponle una nueva aquí.
-              </Text>
-            )}
-          </View>
-          <TextInput
-            value={pw}
-            onChangeText={setPw}
-            placeholder="Mínimo 8 caracteres"
-            placeholderTextColor={palette.smoke}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={{ flex: 1, minWidth: 200, height: 44, paddingHorizontal: spacing.md, borderRadius: radii.sm, borderWidth: 1, borderColor: palette.line, color: palette.ivory, fontFamily: Fonts.sans, fontSize: 15 }}
-            accessibilityLabel="Contraseña nueva para el cliente"
-          />
-          <Pressable
-            disabled={pwBusy || pw.length < 8}
-            onPress={async () => {
-              if (!adminId) return;
-              setPwBusy(true);
-              const res = await setUserPassword({ adminId, userId, password: pw });
-              setPwBusy(false);
-              if (!res.success) { showAlert('No se pudo cambiar', res.error ?? 'Intenta de nuevo.'); return; }
-              setTeamPw({ password: pw, setAt: new Date().toISOString() }); setPw('');
-              showAlert('Contraseña cambiada', `${client.name} ya puede entrar con la contraseña nueva. Compártela por un canal privado.`);
-            }}
-            style={{ minHeight: 44, paddingHorizontal: spacing.md, borderRadius: radii.sm, backgroundColor: palette.gold, alignItems: 'center', justifyContent: 'center', opacity: pwBusy || pw.length < 8 ? 0.4 : 1 }}
-            accessibilityRole="button" accessibilityLabel="Poner esta contraseña">
-            <Text style={{ fontFamily: Fonts.display, fontWeight: '700', fontSize: 11, letterSpacing: 1.2, color: palette.ink }}>
-              {pwBusy ? 'GUARDANDO…' : 'PONER ESTA CONTRASEÑA'}
-            </Text>
-          </Pressable>
-        </View>
-      )}
-
-      {wide ? (
-        <ScrollView
-          contentContainerStyle={[sc.content, { maxWidth: 960, paddingBottom: insets.bottom + spacing.xxxl }]}
-          showsVerticalScrollIndicator={false}>
-          <View style={s.desktopRow}>
-            <View style={{ flex: 1.6 }}>{renderEditor()}</View>
-            <View style={{ flex: 1, gap: spacing.md }}>{renderPlan()}{renderIA()}</View>
-          </View>
-        </ScrollView>
-      ) : (
-        <ScrollView
-          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: insets.bottom + spacing.xxxl }}
-          showsVerticalScrollIndicator={false}>
-          <LensTabs
-            initial="notas"
-            lenses={[
-              { id: 'notas', label: 'NOTAS', render: renderEditor } as Lens,
-              { id: 'plan', label: 'PLAN', render: renderPlan } as Lens,
-              { id: 'ia', label: 'IA', render: renderIA } as Lens,
-            ]}
-          />
-        </ScrollView>
-      )}
+        <Pliegue titulo="Los acuerdos de esta semana">
+          {currentPlan.length + openTasks.length === 0 && <Nota>Aún no hay. Salen solos al llenar la ficha.</Nota>}
+          <Marcar items={[
+            ...currentPlan.map((p, i) => ({ key: `plan-${i}`, titulo: p.text, hecho: !!p.done, busy: planBusy, onPress: () => togglePlanItem(i) })),
+            ...openTasks.map((x) => ({ key: `tarea-${x.id}`, titulo: x.title, detalle: 'Seguimiento', hecho: false, busy: taskBusy === x.id, onPress: () => { void toggleTask(x); } })),
+          ]} />
+          <Campo label="Agregar uno" value={planItemText} onChangeText={setPlanItemText} onSubmitEditing={() => { void addPlanItem(); }} />
+          {!!planItemText.trim() && <Discreto label="Agregar" disabled={planBusy} onPress={() => { void addPlanItem(); }} />}
+          <Discreto label={planGenBusy ? 'Proponiendo…' : 'Que Norman proponga el plan'} disabled={planGenBusy || !text.trim()} onPress={() => { void generatePlanWithNorman(); }} />
+          {planError && <Nota error>{planError}</Nota>}
+        </Pliegue>
+        <Pliegue titulo="Es de otra semana">
+          <Lista items={semanas.map((w) => ({ titulo: `Semana ${w}`, onPress: () => selectWeek(w) }))} />
+        </Pliegue>
+      </Paso>
     </KeyboardAvoidingView>
   );
 }
-
-const s = StyleSheet.create({
-  center: { alignItems: 'center', justifyContent: 'center', gap: spacing.md },
-  loadingText: { ...typography.caption, color: palette.ash },
-  errorBack: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.lg },
-  errorBackText: { ...typography.label, color: palette.goldText, fontSize: 11, letterSpacing: 1 },
-  mentorScopeNote: { ...typography.caption, color: palette.smoke, fontSize: 11, fontStyle: 'italic', lineHeight: 16 },
-
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    paddingHorizontal: spacing.lg, paddingBottom: spacing.md,
-  },
-  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  headerName: { ...typography.title, color: palette.ivory, fontSize: 18 },
-  headerSub: { ...typography.caption, color: palette.smoke, fontSize: 13, marginTop: 2 },
-  quietTitle: { fontFamily: Fonts.sans, fontWeight: '700', fontSize: 15, color: palette.ivory, marginBottom: spacing.xs },
-  dossierLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
-  dossierLinkText: { ...typography.label, color: palette.goldText, fontSize: 10 },
-  digestHint: { ...typography.caption, color: palette.ash, marginTop: spacing.sm },
-  digestCard: {
-    marginTop: spacing.md,
-    padding: spacing.lg,
-    gap: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: palette.lineGold,
-    backgroundColor: palette.graphite,
-  },
-  digestHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  digestBusy: { ...typography.caption, color: palette.goldText },
-  nextBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
-    minHeight: 44, paddingHorizontal: spacing.md,
-    borderRadius: radii.sm, borderWidth: 1, borderColor: palette.lineGold,
-  },
-  nextBtnText: { ...typography.label, color: palette.goldText, fontSize: 11 },
-
-  desktopRow: { flexDirection: 'row', gap: spacing.xl },
-
-  editorTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm },
-  weekChips: { flexDirection: 'row', gap: spacing.xs },
-  weekChip: { minHeight: 36, paddingHorizontal: spacing.md, borderRadius: radii.pill, justifyContent: 'center', backgroundColor: palette.charcoal, borderWidth: 1, borderColor: palette.line },
-  weekChipOn: { backgroundColor: palette.goldLight, borderColor: palette.gold },
-  weekChipText: { ...typography.label, color: palette.ash, fontSize: 10 },
-  weekChipTextOn: { color: palette.goldText },
-  saveIndicator: { ...typography.caption, color: palette.smoke, fontSize: 11 },
-
-  editorCard: { padding: spacing.lg },
-  editorInput: {
-    fontFamily: Fonts.sans, fontSize: 16, lineHeight: 26, color: palette.ivory,
-    padding: 0, borderWidth: 0,
-  },
-
-  subLabel: { ...typography.label, color: palette.smoke, fontSize: 9 },
-  historyToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
-  historyToggleText: { ...typography.label, color: palette.smoke, fontSize: 9, letterSpacing: 1 },
-  prevRow: { paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: palette.lineSoft },
-  prevMeta: { ...typography.label, color: palette.smoke, fontSize: 9, marginBottom: 2 },
-  prevText: { ...typography.body, color: palette.ash, fontSize: 12.5, lineHeight: 18 },
-
-  sideCard: { padding: spacing.lg, gap: spacing.sm },
-  emptyText: { ...typography.caption, color: palette.smoke, fontStyle: 'italic', fontSize: 12 },
-  planError: { ...typography.caption, color: palette.danger, fontSize: 11 },
-
-  planRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: 4 },
-  planText: { flex: 1, ...typography.body, color: palette.ivory, fontSize: 13 },
-  planTextDone: { color: palette.smoke, textDecorationLine: 'line-through' },
-  // Marca el origen cuando NO es una acción escrita a mano por el mentor —
-  // fusiona visualmente plan de la semana + tareas del Execution OS (ítem 12).
-  planAddRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
-  planAddInput: { flex: 1, ...typography.body, color: palette.ivory, fontSize: 13, minHeight: 36, borderBottomWidth: 1, borderBottomColor: palette.lineGold },
-  planActionsRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-  planActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, paddingHorizontal: spacing.sm, borderRadius: radii.sm, borderWidth: 1, borderColor: palette.lineGold },
-  planActionText: { ...typography.label, color: palette.goldText, fontSize: 9 },
-
-  chatScroll: { maxHeight: 260 },
-  bubble: { maxWidth: '92%', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radii.md, marginBottom: spacing.sm },
-  bubbleUser: { alignSelf: 'flex-end', backgroundColor: palette.goldLight, borderWidth: 1, borderColor: palette.lineGold },
-  bubbleAI: { alignSelf: 'flex-start', backgroundColor: palette.graphite, borderWidth: 1, borderColor: palette.line },
-  bubbleUserText: { ...typography.body, color: palette.ivory, fontSize: 13 },
-  bubbleAIText: { ...typography.body, color: palette.ivory, fontSize: 13, lineHeight: 19 },
-  bubbleActionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.xs },
-  useInNotes: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  useInNotesText: { ...typography.label, color: palette.goldText, fontSize: 9 },
-
-  quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginBottom: spacing.sm },
-  quickChip: { minHeight: 36, paddingHorizontal: spacing.sm, justifyContent: 'center', borderRadius: radii.pill, backgroundColor: palette.charcoal },
-  quickText: { ...typography.caption, color: palette.ash, fontSize: 10 },
-
-  chatInputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  chatInput: { flex: 1, ...typography.body, color: palette.ivory, fontSize: 13, backgroundColor: palette.graphite, borderRadius: radii.md, paddingHorizontal: spacing.md, minHeight: 40, borderWidth: 1, borderColor: palette.line },
-  chatSendBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: palette.gold, alignItems: 'center', justifyContent: 'center' },
-});

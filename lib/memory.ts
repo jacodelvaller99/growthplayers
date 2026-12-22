@@ -109,7 +109,8 @@ export async function upsertMemoryProfile(
 export interface SessionDigestRow extends SessionDigest {
   session_id: string;
   user_id: string;
-  week: number;
+  /** null en las grabaciones: no siempre se sabe de qué semana son. */
+  week: number | null;
   updated_at?: string;
 }
 

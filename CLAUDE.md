@@ -172,7 +172,19 @@ Operational coaching layer: turns client tasks into evaluable objects + gives me
 - **UI:** review rubric + score/intervention/prep cards in `components/mentor-execution.tsx`; "EJECUCIÓN" section in `app/admin/usuarios/[id].tsx`; cross-client dashboard `app/admin/mentores/ejecucion.tsx`; client-safe tasks in `app/perfil/cliente.tsx` (gated by `isSubscribed`/`tierDepth`).
 - **Tier differential:** free → light; premium → full; premium_plus/polaris/growthplayers → deep. Client never sees raw scores/reviews.
 
-### Focus Desk & rango de mentor — `app/admin/index.tsx`, `app/admin/mentor/[id].tsx`, `hooks/use-admin-role.tsx`
+### Admin "una cosa por pantalla" (2026-12-22) — reemplaza el Focus Desk de abajo
+
+Menú único para todos los roles: **Hoy · Clientes · Fábrica · Negocio (solo panel completo) · Buscar**. Todo lo demás se alcanza desde Buscar (`buscarDestinos`, filtrado por rol).
+
+- **Gramática compartida** `components/admin/paso.tsx` (`Paso`, `Renglon`, `Pliegue`, `Partes`…): un título, una acción dorada, el resto plegado. Pantalla nueva de admin = estas piezas.
+- **Lógica pura** `lib/admin/flujoLogic.ts` (testeada): decisiones de Hoy, ficha fija de 8 partes por mentoría (`armarFicha`), acuerdos, buscador.
+- **Cliente** `app/admin/cliente/[id].tsx?v=prep|mentorias|ficha|acuerdos|como|quien|cuenta`. El dossier completo sigue en `usuarios/[id].tsx`.
+- **Aprobar la ficha** = pasar `action_plan` de `source:'auto'` a `'manual'`; sin cambio de esquema.
+- **Fábrica** `data/fabrica.ts`: 4 perfiles de cliente y guiones (mentoría, clase del lunes, anuncio). Son borradores: nada se publica sin revisión.
+- `daily_checkins` sigue sin RLS para mentores a propósito (dato de salud).
+- Ya no existen `lib/admin/deskLogic.ts`, `components/mentor-board.tsx` ni los 3 lentes.
+
+### Focus Desk & rango de mentor (histórico; el rango `is_mentor` y su RLS siguen vigentes) — `app/admin/index.tsx`, `app/admin/mentor/[id].tsx`, `hooks/use-admin-role.tsx`
 
 Home nuevo del admin (reemplaza Mission Control): asignar mentor por cliente + un espacio simple para que el mentor trabaje sin la complejidad del panel completo.
 

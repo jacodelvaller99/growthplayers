@@ -61,9 +61,6 @@ export function TourButton() {
 
   const root = segments[0] ?? '';
   const inTabs = root === '(tabs)';
-  // Hoy / Clientes del equipo llevan el botón en su propia cabecera en el
-  // teléfono (TourHeaderButton): flotando tapaba «Necesitan atención primero».
-  const boardRoute = root === 'admin' && (segments.length === 1 || ['index', 'clientes'].includes(segments[1] ?? ''));
   // En el teléfono, fuera de las pantallas con barra abajo, no hay dónde
   // acoplarlo: arriba a la derecha tapaba la línea de meta («MÓDULO 1 DE 9»).
   // En el teléfono no flota en ninguna pantalla: tapaba filas y calendario.
@@ -71,7 +68,6 @@ export function TourButton() {
   const sinBarra = !isDesktop;
   const hidden =
     sinBarra ||
-    (boardRoute && !isDesktop) ||
     HIDDEN_ROOTS.has(root) ||
     HIDDEN_ROUTES.has(root) ||
     HIDDEN_PREFIXES.includes(root) ||
@@ -114,23 +110,6 @@ export function TourButton() {
   );
 }
 
-/**
- * El mismo botón, en línea, para cabeceras que lo llevan dentro (Hoy del
- * equipo en el teléfono). No flota: nunca tapa una fila.
- */
-export function TourHeaderButton() {
-  const start = useTourStore((st) => st.start);
-  return (
-    <Pressable
-      onPress={start}
-      accessibilityRole="button"
-      accessibilityLabel="Norman te explica esta pantalla"
-      style={s.inline}>
-      <MaterialIcons name="auto-awesome" size={18} color={palette.ash} />
-    </Pressable>
-  );
-}
-
 const s = StyleSheet.create({
   // Neutro a propósito: el amarillo se gana — es de la acción principal de
   // cada pantalla, no de un botón de ayuda que flota sobre todas.
@@ -154,10 +133,6 @@ const s = StyleSheet.create({
   },
   // Móvil: más chico y pegado al gutter de 16 px, para tapar lo mínimo.
   btnMobile: { width: 40, height: 40, borderRadius: 20, right: 16 },
-  inline: {
-    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth, borderColor: palette.line,
-  },
   btnDock: {
     width: DOCK, height: DOCK, borderRadius: DOCK / 2,
     right: undefined, left: '50%', marginLeft: -DOCK / 2,

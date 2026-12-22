@@ -34,6 +34,7 @@ describe('deskWeek', () => {
   it('día 8 de protocolo → semana 2', () => {
     const start = new Date(Date.now() - 7 * 86_400_000).toISOString();
     expect(deskWeek(start, [])).toBe(2);
+    expect(deskWeek(start, [{ week: 7 }])).toBe(7); // nunca por detrás de la última sesión
   });
 
   it('clamp a TOTAL_WEEKS aunque el protocolo lleve mucho más', () => {

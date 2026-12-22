@@ -23,7 +23,7 @@ export function AiConsentBanner() {
   if (granted || !userId) return null;
   return (
     <View style={s.banner} accessibilityRole="alert">
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 260 }}>
         <Text style={s.title}>La IA del panel está apagada</Text>
         <Text style={s.body}>
           Sin tu autorización no se reparten las sesiones ni se generan briefings. Al activarla, las
