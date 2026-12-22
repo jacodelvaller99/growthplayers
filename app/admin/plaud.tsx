@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoldDivider, PremiumCard, useScreen } from '@/components/polaris';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { showAlert } from '@/lib/confirm';
+import { localDateKey } from '@/lib/utils';
 import { fetchUsers } from '@/lib/admin/queries';
 import type { AdminUser } from '@/lib/admin/types';
 import type { ParsedSummary } from '@/lib/memoryLogic';
@@ -168,7 +169,7 @@ const qr = StyleSheet.create({
 // ponytail: una sesión por vez y sin edición previa al guardado; el formulario
 // queda abierto con el mismo cliente para cargar la siguiente. Lote real cuando
 // plaud-sync tenga credencial.
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => localDateKey(new Date());
 
 function ManualLoad({ users, onCreateClient }: { users: AdminUser[]; onCreateClient: () => void }) {
   const [userId, setUserId] = useState<string | null>(null);

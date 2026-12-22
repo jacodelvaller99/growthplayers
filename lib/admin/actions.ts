@@ -11,6 +11,7 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { supabase, intel } from '@/lib/supabase';
 import { deskClientId } from '@/lib/mentorDeskLogic';
+import { localDateKey } from '@/lib/utils';
 import type { AccessCodeType, CourseId, MembershipProduct } from './types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -796,7 +797,7 @@ export async function adminAddMentorshipNote(params: {
   const { error } = await supa.from('mentorship_sessions').insert({
     user_id:      params.userId,
     week:         params.week,
-    session_date: new Date().toISOString().split('T')[0],
+    session_date: localDateKey(new Date()),
     notes:        text,
     action_plan:  [],
   });
@@ -918,7 +919,7 @@ export async function adminUpsertSessionNote(params: {
         user_id: userId,
         client_id: deskClientId(week),
         week,
-        session_date: new Date().toISOString().split('T')[0],
+        session_date: localDateKey(new Date()),
         notes: text,
       },
       { onConflict: 'user_id,client_id' },

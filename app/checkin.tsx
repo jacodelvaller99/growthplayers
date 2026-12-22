@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,8 +26,8 @@ import { BodyFocusCard } from '@/components/body-focus-card';
 import { readBody, type BodyZone } from '@/lib/bodyMapLogic';
 import { parseBodyPoints, toggleBodyPoint, zonesFromBodyPoints, type BodyPoint } from '@/lib/bodyPointLogic';
 import { energyFocusForBodyPoint, needsChestSafety } from '@/lib/energyFocusLogic';
-import { PolarisLogo } from '@/components/PolarisLogo';
-import { useDecorStarColor } from '@/components/auth/AccessFrame';
+import { EstrellaDias, EstrellaValor } from '@/components/viva';
+import { armarEstrella } from '@/lib/estrellaLogic';
 import { logSilentError } from '@/lib/observability';
 import { computeStreak } from '@/lib/utils';
 import { scheduleCheckinReminder } from '@/services/notifications';
@@ -38,7 +38,6 @@ export default function CheckInScreen() {
   const router = useRouter();
   const { todayCheckIn, saveCheckIn, state, protocolDay } = useLifeFlow();
   const { showToast } = useToast();
-  const starColor = useDecorStarColor();
 
   // Racha real para el aviso de protección (días consecutivos, no días de calendario).
   const streak = computeStreak(state.checkIns);
@@ -423,7 +422,10 @@ export default function CheckInScreen() {
               <Text style={styles.meta}>{hora}</Text>
             </View>
             <View style={styles.listoStar}>
-              <PolarisLogo size={isDesktop ? 220 : 160} color={starColor} />
+              <EstrellaDias
+                lado={isDesktop ? 300 : 240}
+                estrella={armarEstrella({ checkIns: state.checkIns, inicio: state.protocolStartDate, now: new Date() })}
+              />
             </View>
             <Text accessibilityRole="header" style={[styles.listoTitle, isDesktop && styles.listoTitleDesk]}>
               {recommendation.title}
@@ -469,28 +471,13 @@ export default function CheckInScreen() {
   }
 
   // ── Las cuatro preguntas ─────────────────────────────────────────────────────
-  const opciones = (
-    <View style={[styles.options, isDesktop && styles.optionsDesk]} accessibilityRole="radiogroup">
-      {paso.words.map((word, i) => {
-        const n = i + 1;
-        const on = elegido === n;
-        return (
-          <Pressable
-            key={word}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              paso.set(n * 2);
-            }}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={`${n} de 5, ${word}`}
-            style={({ pressed }) => [styles.option, on && styles.optionOn, pressed && !on && styles.optionPressed]}>
-            <Text style={[styles.optionN, on && styles.optionNOn]}>{n}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+  const elegir = (n: number) => {
+    if (n === elegido) return;
+    Haptics.selectionAsync().catch(() => {});
+    paso.set(n * 2);
+  };
+  // La estrella dice cuánta luz traes: en presión, menos es más.
+  const luz = elegido === null ? 0 : (paso.key === 'stress' ? 6 - elegido : elegido) / 5;
 
   return (
     <View style={[styles.yellow, { paddingTop: insets.top + (isDesktop ? 40 : 12), paddingBottom: insets.bottom + 28 }]}>
@@ -507,25 +494,26 @@ export default function CheckInScreen() {
       </View>
 
       <View style={[styles.qBody, isDesktop && styles.qBodyDesk, isDesktop && styles.qPadDesk]}>
-        <Text accessibilityRole="header" style={[styles.question, isDesktop && styles.questionDesk]}>
-          {paso.q}
-        </Text>
-        <View style={[styles.bigRow, isDesktop && styles.bigRowDesk]}>
-          <Text style={[styles.big, isDesktop && styles.bigDesk, elegido == null && styles.bigEmpty]} accessibilityLiveRegion="polite">
-            {elegido ?? '–'}
+        <View style={isDesktop ? styles.qTexto : undefined}>
+          <Text accessibilityRole="header" style={[styles.question, isDesktop && styles.questionDesk]}>
+            {paso.q}
           </Text>
-          <Text style={styles.bigWord}>{elegido ? paso.words[elegido - 1].toUpperCase() : 'TOCA UN NÚMERO'}</Text>
+          <Text style={[styles.bigWord, isDesktop && styles.bigWordDesk]} accessibilityLiveRegion="polite">
+            {elegido ? `${paso.words[elegido - 1]}.` : ' '}
+          </Text>
+        </View>
+        <View style={styles.qEstrella}>
+          <EstrellaValor valor={luz} lado={isDesktop ? 400 : 230} color={palette.ink} />
         </View>
       </View>
 
       <View style={[styles.qBottom, isDesktop && styles.qBottomDesk, isDesktop && styles.qPadDesk]}>
-        {/* «ELIGE UNO» justo encima de los botones, y debajo qué significa cada
-            punta: antes la escala se elegía a ciegas. */}
         <View style={[styles.scale, isDesktop && styles.scaleDesk]}>
-          {opciones}
+          <Deslizador key={paso.key} valor={elegido} onElegir={elegir} onEnter={avanzar} words={paso.words} label={paso.q.replace('\n', ' ')} />
           <View style={styles.scaleEnds}>
-            <Text style={styles.scaleEnd}>{`1 = ${paso.words[0].toLowerCase()}`}</Text>
-            <Text style={styles.scaleEnd}>{`5 = ${paso.words[4].toLowerCase()}`}</Text>
+            <Text style={styles.scaleEnd}>{paso.words[0]}</Text>
+            {elegido === null && <Text style={styles.scaleHint}>TOCA O DESLIZA</Text>}
+            <Text style={styles.scaleEnd}>{paso.words[4]}</Text>
           </View>
         </View>
         <View style={[styles.qActions, isDesktop && styles.qActionsDesk]}>
@@ -555,6 +543,68 @@ export default function CheckInScreen() {
   );
 }
 
+/**
+ * Una respuesta de 1 a 5: se toca o se arrastra. Empieza SIN perilla: la app
+ * no contesta por la persona. Teclado: flechas o 1–5, y Enter para seguir.
+ */
+function Deslizador({ valor, onElegir, onEnter, words, label }: {
+  valor: number | null;
+  onElegir: (n: number) => void;
+  onEnter: () => void;
+  words: readonly string[];
+  label: string;
+}) {
+  const ref = useRef<View>(null);
+  const ancho = useRef(1);
+  const izquierda = useRef(0);
+  // La primera pregunta toma el foco en web: se puede responder sin ratón.
+  useEffect(() => {
+    if (Platform.OS === 'web') (ref.current as unknown as HTMLElement | null)?.focus?.({ preventScroll: true });
+  }, []);
+  // El centro de cada parada está en (n − ½) / 5 del ancho.
+  const enX = (pageX: number) =>
+    onElegir(Math.min(5, Math.max(1, Math.floor(((pageX - izquierda.current) / ancho.current) * 5) + 1)));
+  const mover = (d: number) => onElegir(Math.min(5, Math.max(1, valor === null ? 3 : valor + d)));
+  const tecla = (e: { key: string; preventDefault: () => void }) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+    if (d) { e.preventDefault(); mover(d); }
+    else if (/^[1-5]$/.test(e.key)) onElegir(Number(e.key));
+    else if (e.key === 'Enter') { e.preventDefault(); onEnter(); }
+  };
+  return (
+    <View
+      ref={ref}
+      onLayout={(e) => { ancho.current = e.nativeEvent.layout.width || 1; }}
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderTerminationRequest={() => false}
+      onResponderGrant={(e) => {
+        // Los hijos no reciben toques: locationX es relativo a este riel.
+        izquierda.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
+        enX(e.nativeEvent.pageX);
+      }}
+      onResponderMove={(e) => enX(e.nativeEvent.pageX)}
+      accessible
+      focusable
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ min: 1, max: 5, now: valor ?? undefined, text: valor ? words[valor - 1] : 'Sin responder' }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => mover(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+      {...(Platform.OS === 'web' ? { tabIndex: 0, onKeyDown: tecla } as object : {})}
+      style={styles.riel}>
+      <View style={styles.rielLinea} pointerEvents="none" />
+      <View style={styles.paradas} pointerEvents="none">
+        {words.map((w, i) => (
+          <View key={w} style={styles.parada}>
+            <View style={valor === i + 1 ? styles.perilla : styles.marca} />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** «IR A RESPIRACIÓN» → «Ir a respiración». */
 function capitalizar(t: string) {
   const lower = t.toLowerCase().replace(/norman/g, 'Norman');
@@ -568,34 +618,32 @@ const styles = StyleSheet.create({
   qPadDesk: { paddingHorizontal: 48 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   qMeta: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 11, letterSpacing: 1, color: palette.ink },
-  qBody: { flex: 1, paddingTop: 48, gap: 32 },
-  qBodyDesk: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingTop: 96 },
+  qBody: { flex: 1, paddingTop: 32, minHeight: 0 },
+  qBodyDesk: { flexDirection: 'row', alignItems: 'center', gap: 48, paddingTop: 24 },
   question: {
     fontFamily: Fonts.displayRegular, fontWeight: '400', fontSize: 38, lineHeight: 40, color: palette.ink,
   },
   questionDesk: { fontSize: 72, lineHeight: 74, maxWidth: 680 },
-  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 16 },
-  bigRowDesk: { flexDirection: 'column', alignItems: 'flex-end', gap: 4 },
-  big: { fontFamily: Fonts.displayRegular, fontWeight: '400', fontSize: 120, lineHeight: 120, minHeight: 120, color: palette.ink },
-  bigDesk: { fontSize: 280, lineHeight: 280, minHeight: 280 },
-  bigEmpty: { opacity: 0.25 },
-  bigWord: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 13, letterSpacing: 1, color: palette.ink },
+  qTexto: { flex: 1 },
+  qEstrella: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  bigWord: { marginTop: 12, fontFamily: Fonts.sans, fontSize: 22, lineHeight: 30, color: palette.ink },
+  bigWordDesk: { fontSize: 30, lineHeight: 40, marginTop: 24 },
   qBottom: { gap: 16 },
   qBottomDesk: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 32 },
   scale: { gap: 8 },
   scaleDesk: { flex: 1 },
   scaleEnds: { flexDirection: 'row', justifyContent: 'space-between' },
-  scaleEnd: { fontFamily: Fonts.sans, fontSize: 13, color: palette.ink },
-  options: { flexDirection: 'row', gap: 10 },
-  optionsDesk: { gap: 14 },
-  option: {
-    flex: 1, minWidth: 56, height: 58, borderRadius: 999, borderWidth: 1.5, borderColor: palette.ink,
-    alignItems: 'center', justifyContent: 'center',
+  scaleEnd: { fontFamily: Fonts.sans, fontSize: 15, color: palette.ink },
+  scaleHint: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 11, letterSpacing: 1, lineHeight: 20, color: palette.ink },
+  riel: {
+    height: 64, justifyContent: 'center', borderRadius: 999,
+    ...Platform.select({ web: { touchAction: 'none', cursor: 'pointer', userSelect: 'none', outlineColor: palette.ink } as object, default: {} }),
   },
-  optionOn: { backgroundColor: palette.ink },
-  optionPressed: { opacity: 0.6 },
-  optionN: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 20, color: palette.ink },
-  optionNOn: { color: palette.goldStatic },
+  rielLinea: { position: 'absolute', left: '10%', right: '10%', height: 3, backgroundColor: palette.ink },
+  paradas: { flexDirection: 'row' },
+  parada: { flex: 1, height: 64, alignItems: 'center', justifyContent: 'center' },
+  marca: { width: 13, height: 13, borderRadius: 999, backgroundColor: palette.ink },
+  perilla: { width: 52, height: 52, borderRadius: 999, backgroundColor: palette.ink },
   qActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   qActionsDesk: { minWidth: 360 },
   backLink: { minHeight: 58, paddingHorizontal: 12, justifyContent: 'center' },

@@ -1,3 +1,4 @@
+import { LineaMedidas } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
@@ -184,6 +185,7 @@ export default function CuerpoScreen() {
         metaRight={last?.created_at ? `ÚLTIMO ${formatDate(last.created_at)}` : undefined}
         title="Medidas"
         sub="Peso y medidas, sin juicio. Solo para ver cómo cambias."
+        viva={history.length ? <LineaMedidas valores={history.map((h) => Number(h.weight_kg)).reverse()} /> : undefined}
         hero={
           // La única acción amarilla: registrar hoy, con lo mínimo (peso y altura).
           <View style={styles.oro}>

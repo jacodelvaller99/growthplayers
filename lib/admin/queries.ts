@@ -11,6 +11,7 @@
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+import { localDateKey } from '@/lib/utils';
 import { supabase, intel, mem } from '@/lib/supabase';
 import { POLARIS_MODULES } from '@/data/modules';
 import type { BoardSourceClient } from '@/lib/admin/boardLogic';
@@ -197,7 +198,7 @@ export async function fetchMemoryDashboard(): Promise<MemoryDashboardRow[]> {
 // ─── Dashboard KPIs ───────────────────────────────────────────────────────────
 
 export async function fetchDashboardKPIs(): Promise<DashboardKPIs> {
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateKey(new Date());
 
   // Core counts from tables that exist in prod
   const [totalRes, activeCodesRes, membRes] = await Promise.all([

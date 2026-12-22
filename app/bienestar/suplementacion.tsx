@@ -1,3 +1,4 @@
+import { Capsulas } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useState } from 'react';
 import {
@@ -168,6 +169,7 @@ export default function SuplementacionScreen() {
         meta="BIENESTAR · SALUD"
         title="Suplementos"
         sub="Marca lo que ya tomas y cuándo. Para tenerlo claro, no para empezar algo nuevo."
+        viva={<Capsulas n={total} />}
         hero={
           // La única acción amarilla, arriba: guarda las tres listas a la vez.
           <View>

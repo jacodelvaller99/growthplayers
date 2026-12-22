@@ -1,11 +1,11 @@
+import { Fila, Pantalla, TarjetaOro } from '@/components/pantalla';
+import { Camino } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { GoldDivider, PremiumCard, StatusPill, useScreen } from '@/components/polaris';
+import { PremiumCard, StatusPill } from '@/components/polaris';
 import SafetyWarning from '@/components/SafetyWarning';
 import { palette, radii, spacing, typography } from '@/constants/theme';
 import { MOVEMENT_PRACTICES, type MovementPractice } from '@/data/movement';
@@ -100,9 +100,7 @@ function MovementPlayer({
       <Text style={player.title}>{practice.title}</Text>
       <Text style={player.desc}>{practice.description}</Text>
 
-      <View style={player.barTrack}>
-        <View style={[player.barFill, { width: `${Math.min(100, progress * 100)}%` }]} />
-      </View>
+      <Camino p={done ? 1 : running ? progress : 0} lado={180} />
       <Text style={player.stepLabel}>
         {done ? 'COMPLETADO' : `PASO ${phaseIdx + 1} / ${practice.phases.length}`}
       </Text>
@@ -145,9 +143,6 @@ function MovementPlayer({
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function MovimientoScreen() {
-  const sc = useScreen();
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { saveWellnessSession, state } = useLifeFlow();
   const [active, setActive] = useState<MovementPractice | null>(null);
 
@@ -182,95 +177,49 @@ export default function MovimientoScreen() {
     );
   }
 
-  return (
-    <ScrollView
-      style={sc.root}
-      contentContainerStyle={[sc.content, { paddingTop: insets.top + 16 }]}
-      showsVerticalScrollIndicator={false}>
+  const minutos = (p: MovementPractice) => Math.max(1, Math.round(p.phases.reduce((a, x) => a + x.duration, 0) / 60));
+  const abrir = (p: MovementPractice) => { haptic('light'); setActive(p); };
+  // Propuesta: la primera que aún no ha hecho; si ya hizo todas, la primera.
+  const propuesta = MOVEMENT_PRACTICES.find((p) => !completedIds.has(p.id)) ?? MOVEMENT_PRACTICES[0];
+  const resto = MOVEMENT_PRACTICES.filter((p) => p.id !== propuesta.id);
 
-      <View style={styles.topRow}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Volver">
-          <MaterialIcons name="arrow-back" size={22} color={palette.ash} />
-        </Pressable>
-        <Text style={styles.title}>MOVIMIENTO</Text>
-        <View style={{ width: 36 }} />
+  return (
+    <Pantalla
+      meta="BIENESTAR · CUERPO"
+      title="Movimiento"
+      sub="Secuencias cortas, paso a paso. Si algo duele, para."
+      viva={<Camino p={0.4} />}
+      hero={
+        <TarjetaOro
+          meta="PARA AHORA"
+          metaRight={`${minutos(propuesta)} MIN`}
+          title={propuesta.title}
+          detail={propuesta.description}
+          onPress={() => abrir(propuesta)}
+        />
+      }>
+      {resto.map((p, i) => (
+        <Fila
+          key={p.id}
+          label={p.title.toUpperCase()}
+          value={`${minutos(p)}\u00A0min · ${LEVEL_LABEL[p.level].toLowerCase()}${completedIds.has(p.id) ? ' · hecha' : ''}`}
+          onPress={() => abrir(p)}
+          last={i === resto.length - 1}
+        />
+      ))}
+      <View style={styles.aviso}>
+        <SafetyWarning
+          body="Estas prácticas son de bienestar general, no ejercicio terapéutico ni tratamiento médico. Si tienes una lesión, condición cardiovascular o dolor, consulta a un profesional antes de practicar. Detente si sientes mareo, dolor o falta de aire."
+        />
       </View>
-
-      <Text style={styles.intro}>
-        Secuencias breves de respiración y movimiento guiado, paso a paso.
-      </Text>
-
-      <SafetyWarning
-        body="Estas prácticas son de bienestar general, no ejercicio terapéutico ni tratamiento médico. Si tienes una lesión, condición cardiovascular o dolor, consulta a un profesional antes de practicar. Detente si sientes mareo, dolor o falta de aire."
-      />
-
       <BodyContextCard />
-
-      <GoldDivider label="FLOWS" />
-      {MOVEMENT_PRACTICES.filter((p) => p.category === 'flow').map((p) => (
-        <PracticeCard key={p.id} practice={p} done={completedIds.has(p.id)} onPress={() => setActive(p)} />
-      ))}
-
-      <GoldDivider label="CIRCUITOS" />
-      {MOVEMENT_PRACTICES.filter((p) => p.category === 'circuito').map((p) => (
-        <PracticeCard key={p.id} practice={p} done={completedIds.has(p.id)} onPress={() => setActive(p)} />
-      ))}
-
-      <View style={{ height: spacing.xxxl }} />
       <Fuentes topics={['movimiento']} />
-    </ScrollView>
-  );
-}
-
-function PracticeCard({ practice, done, onPress }: { practice: MovementPractice; done: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={() => { haptic('light'); onPress(); }}
-      accessibilityRole="button"
-      accessibilityLabel={`${practice.title}, ${practice.level}${done ? ', completado' : ''}`}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}>
-      <PremiumCard style={styles.cardInner}>
-        <View style={styles.cardTop}>
-          <View style={styles.iconBox}>
-            <MaterialIcons name="directions-walk" size={26} color={palette.ash} />
-          </View>
-          <View style={styles.cardMeta}>
-            <Text style={styles.cardTitle}>{practice.title.toUpperCase()}</Text>
-            <View style={styles.cardTags}>
-              <View style={styles.tag}>
-                <Text style={styles.tagText}>{LEVEL_LABEL[practice.level]}</Text>
-              </View>
-              <Text style={styles.duration}>{practice.phases.length} pasos</Text>
-            </View>
-          </View>
-          {done
-            ? <MaterialIcons name="check-circle" size={26} color={palette.success} />
-            : <MaterialIcons name="play-circle" size={26} color={palette.goldText} />
-          }
-        </View>
-        <Text style={styles.cardDesc}>{practice.description}</Text>
-      </PremiumCard>
-    </Pressable>
+    </Pantalla>
   );
 }
 
 const styles = StyleSheet.create({
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.xl },
-  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { ...typography.title, color: palette.ivory, fontSize: 18 },
-  intro: { ...typography.body, color: palette.ash, marginBottom: spacing.lg },
-  card: { marginBottom: spacing.md },
-  cardPressed: { opacity: 0.8 },
-  cardInner: { gap: spacing.sm },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  iconBox: { width: 52, height: 52, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.charcoal },
-  cardMeta: { flex: 1, gap: 4 },
-  cardTitle: { ...typography.section, color: palette.ivory, fontSize: 14, letterSpacing: 2 },
-  cardTags: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  tag: { borderWidth: 1, borderColor: palette.line, borderRadius: radii.sm, paddingHorizontal: 6, paddingVertical: 2 },
-  tagText: { ...typography.label, color: palette.smoke, letterSpacing: 1.5 },
-  duration: { ...typography.mono, color: palette.smoke },
-  cardDesc: { ...typography.body, color: palette.ash, fontSize: 13 },
+  aviso: { marginTop: spacing.xl },
 });
 
 const player = StyleSheet.create({
@@ -279,8 +228,6 @@ const player = StyleSheet.create({
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { ...typography.title, color: palette.ivory, fontSize: 22, textAlign: 'center', marginBottom: spacing.sm },
   desc: { ...typography.body, color: palette.smoke, textAlign: 'center', marginBottom: spacing.xl },
-  barTrack: { width: '100%', height: 6, borderRadius: 3, backgroundColor: palette.charcoal, overflow: 'hidden' },
-  barFill: { height: '100%', backgroundColor: palette.gold, borderRadius: 3 },
   stepLabel: { ...typography.label, color: palette.smoke, marginTop: spacing.sm, letterSpacing: 1.5 },
   guideCard: { width: '100%', alignItems: 'center', paddingVertical: spacing.xl, marginVertical: spacing.lg },
   guideText: { ...typography.body, textAlign: 'center', fontSize: 16, lineHeight: 25, color: palette.ivory },

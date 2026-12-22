@@ -23,6 +23,7 @@ import {
 } from '@/lib/heroJourneyLogic';
 import { fetchLatestSummaries, fetchMemoryProfile } from '@/lib/memory';
 import { logSilentError } from '@/lib/observability';
+import { localDateKey } from '@/lib/utils';
 import { readLocal, writeLocal } from '@/storage/local';
 
 const STORAGE_KEY = 'hero:v1';
@@ -53,7 +54,7 @@ export function HeroMoments() {
         // tiene `echoedWinKeys` — sin esto, un momento viejo en disco revienta.
         const momentState: HeroMomentState = { ...defaultHeroMomentState, ...storedState };
 
-        const today = new Date().toISOString().slice(0, 10);
+        const today = localDateKey(new Date());
         const latest = summaries[0];
         const selected = selectMoment({
           today,

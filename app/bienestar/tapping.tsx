@@ -8,12 +8,12 @@
  *  2–9 — 8 puntos de acupresión + frases de liberación
  *  10 — Cierre        (nueva intensidad + afirmación de abundancia)
  */
+import { CaraPuntos } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
-  Animated,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -29,7 +29,6 @@ import { useScreen } from '@/components/polaris';
 import SafetyWarning from '@/components/SafetyWarning';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { Fuentes } from '@/components/Fuentes';
 
 // ─── Haptic ───────────────────────────────────────────────────────────────────
@@ -148,28 +147,6 @@ function IntensitySelector({ value, onChange }: { value: number; onChange: (v: n
         );
       })}
     </View>
-  );
-}
-
-// ─── Glowing point icon (idle pulse like design polaris-glow) ─────────────────
-function PointGlyph({ icon }: { icon: React.ComponentProps<typeof MaterialIcons>['name'] }) {
-  const glow = useRef(new Animated.Value(1)).current;
-  const reducedMotion = useReducedMotion();
-  useEffect(() => {
-    if (reducedMotion) { glow.setValue(1); return; }
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(glow, { toValue: 1.06, duration: 1000, useNativeDriver: true }),
-        Animated.timing(glow, { toValue: 1.0,  duration: 1000, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [glow, reducedMotion]);
-  return (
-    <Animated.View style={[styles.glyphCircle, { transform: [{ scale: glow }] }]}>
-      <MaterialIcons name={icon} size={44} color={palette.goldText} />
-    </Animated.View>
   );
 }
 
@@ -311,7 +288,7 @@ export default function TappingScreen() {
 
         {/* Point */}
         <View style={styles.pointBlock}>
-          <PointGlyph icon={point.icon} />
+          <CaraPuntos activo={pointIdx} />
           <Text style={styles.pointName}>{point.name}</Text>
           <Text style={styles.pointLoc}>{point.location.toUpperCase()}</Text>
           <View style={styles.scriptWrap}>
@@ -501,21 +478,6 @@ const styles = StyleSheet.create({
 
   // Point block
   pointBlock: { alignItems: 'center', marginTop: spacing.sm },
-  glyphCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: palette.goldLight,
-    borderWidth: 1,
-    borderColor: palette.lineGold,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: palette.gold,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 24,
-    elevation: 6,
-  },
   pointName: { fontFamily: Fonts.display, color: palette.ivory, fontSize: 19, fontWeight: '800', letterSpacing: 0.5, marginTop: spacing.xl, textAlign: 'center' },
   pointLoc: { fontFamily: Fonts.mono, color: palette.ash, fontSize: 11, letterSpacing: 1, marginTop: 6, textAlign: 'center' },
   scriptWrap: { marginTop: spacing.xl, maxWidth: 290, gap: 4 },

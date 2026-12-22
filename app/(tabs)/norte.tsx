@@ -8,22 +8,20 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Aparece } from '@/components/Aparece';
 import { AccessField, AccessNotice, useDecorStarColor } from '@/components/auth/AccessFrame';
 import { PolarisLogo } from '@/components/PolarisLogo';
 import { PrimaryButton } from '@/components/polaris';
 import { Fonts, palette, spacing } from '@/constants/theme';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { logSilentError } from '@/lib/observability';
 
 export default function NorteScreen() {
   const { isDesktop } = useBreakpoint();
   const insets = useSafeAreaInsets();
-  const reduced = useReducedMotion();
   const starColor = useDecorStarColor();
   const router = useRouter();
   const { state, updateNorthStar } = useLifeFlow();
@@ -185,10 +183,10 @@ export default function NorteScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        <Animated.View key={editando ? 'edit' : 'read'} entering={reduced ? undefined : FadeIn.duration(200)} style={[s.inner, isDesktop && s.innerDesk]}>
+        <Aparece key={editando ? 'edit' : 'read'} style={[s.inner, isDesktop && s.innerDesk]}>
           {meta}
           {editando ? edicion : lectura}
-        </Animated.View>
+        </Aparece>
       </ScrollView>
     </KeyboardAvoidingView>
   );

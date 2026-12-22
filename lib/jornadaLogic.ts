@@ -73,17 +73,8 @@ export interface JornadaInput {
   wellnessToday: boolean;
 }
 
-/**
- * La MISMA convención de día que `isSameDay` (hooks/use-lifeflow.tsx:234):
- * año/mes/día LOCALES, no UTC. Un desalineamiento aquí marcaría pasos del día
- * equivocado pasada la medianoche UTC (19:00 en Colombia).
- */
-export function localDateKey(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+/** La MISMA regla de día en toda la app — vive en lib/utils. */
+export { localDateKey } from './utils';
 
 /**
  * El estado de la jornada de HOY. Un log de otro día se ignora por completo —

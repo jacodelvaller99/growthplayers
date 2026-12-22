@@ -14,7 +14,8 @@ import { ACTIVE_MODULE } from '@/data/modules';
 import { LESSON_TASKS } from '@/data/tasks';
 import { supabase, db } from '@/lib/supabase';
 import { ENV } from '@/app/config/env';
-import { calcProtocolDay, computeStreak } from '@/lib/utils';
+import { calcProtocolDay, computeStreak, dayKeyOf, localDateKey } from '@/lib/utils';
+import { LECTURAS_PROMEDIO } from '@/lib/protocolSnapshot';
 import { enqueueWrite, initOfflineFlush } from '@/lib/offlineQueue';
 import { checkCriticalSchema } from '@/lib/schemaHealth';
 import { resolveEntitlement } from '@/lib/subscription';
@@ -248,19 +249,8 @@ function average(items: number[]) {
   return Math.round(items.reduce((s, n) => s + n, 0) / items.length);
 }
 
-// Timezone-safe: compare local date strings directly.
-// Handles both ISO ("2026-04-30T18:29Z") and bare DATE ("2026-04-30") from Supabase.
-function isSameDay(a: string, b: Date) {
-  const dateA = a.slice(0, 10); // "YYYY-MM-DD"
-  const year  = b.getFullYear();
-  const month = String(b.getMonth() + 1).padStart(2, '0');
-  const day   = String(b.getDate()).padStart(2, '0');
-  return dateA === `${year}-${month}-${day}`;
-}
-
-function todayDateStr() {
-  return new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-}
+// El día es el día local de la persona (ver dayKeyOf en lib/utils).
+const isSameDay = (a: string, b: Date) => dayKeyOf(a) === localDateKey(b);
 
 // ─── Mentor IA (keyword-based fallback) ──────────────────────────────────────
 function mentorReply(text: string, state: LifeFlowState, latest: CheckIn | null): string {
@@ -310,7 +300,7 @@ async function loadUserData(uid: string): Promise<LifeFlowState | null> {
     { data: wellnessRows },
   ] = await Promise.all([
     db.profiles().select('*').eq('user_id', uid).single(),
-    db.checkins().select('*').eq('user_id', uid).order('date', { ascending: false }).limit(30),
+    db.checkins().select('*').eq('user_id', uid).order('date', { ascending: false }).limit(120),
     db.tasks().select('*').eq('user_id', uid),
     db.completed().select('*').eq('user_id', uid),
     // Los 50 MÁS RECIENTES (desc + reverse al mapear); asc+limit devolvería los 50 más viejos.
@@ -459,7 +449,7 @@ async function migrateLocalToSupabase(uid: string, s: LifeFlowState) {
     await db.profiles().upsert({
       user_id:             uid,
       name:                s.profile.name,
-      protocol_start_date: s.protocolStartDate.split('T')[0],
+      protocol_start_date: dayKeyOf(s.protocolStartDate),
       purpose:             s.northStar.purpose,
       identity:            s.northStar.identity,
       non_negotiables:     s.northStar.nonNegotiables,
@@ -474,7 +464,7 @@ async function migrateLocalToSupabase(uid: string, s: LifeFlowState) {
       await db.checkins().upsert(
         {
           user_id:     uid,
-          date:        c.date.split('T')[0],
+          date:        dayKeyOf(c.date),
           energy:      c.energy,
           clarity:     c.clarity,
           stress:      c.stress,
@@ -723,12 +713,15 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
   );
 
   const averages = useMemo(
-    () => ({
-      energy:  average(state.checkIns.map((c) => c.energy)),
-      clarity: average(state.checkIns.map((c) => c.clarity)),
-      stress:  average(state.checkIns.map((c) => c.stress)),
-      sleep:   average(state.checkIns.map((c) => c.sleep)),
-    }),
+    () => {
+      const ultimas = state.checkIns.slice(0, LECTURAS_PROMEDIO);
+      return {
+        energy:  average(ultimas.map((c) => c.energy)),
+        clarity: average(ultimas.map((c) => c.clarity)),
+        stress:  average(ultimas.map((c) => c.stress)),
+        sleep:   average(ultimas.map((c) => c.sleep)),
+      };
+    },
     [state.checkIns],
   );
 
@@ -774,7 +767,7 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
           name:                payload.profile.name,
           email:               sess.session?.user?.email ?? null,
           role:                payload.profile.role || null,
-          protocol_start_date: now.split('T')[0],
+          protocol_start_date: dayKeyOf(now),
           purpose:             payload.northStar.purpose,
           identity:            payload.northStar.identity,
           non_negotiables:     payload.northStar.nonNegotiables,
@@ -844,7 +837,7 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
   const saveCheckIn = useCallback(
     async (checkIn: Omit<CheckIn, 'id' | 'date'>): Promise<'synced' | 'queued' | 'local'> => {
       const now     = new Date();
-      const dateStr = todayDateStr();
+      const dateStr = localDateKey(now);
       const id      = `ci-${dateStr}`;
 
       const nextCheckIn: CheckIn = { ...checkIn, id, date: now.toISOString() };

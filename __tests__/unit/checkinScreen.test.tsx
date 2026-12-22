@@ -3,9 +3,10 @@
  * Monta mobile + desktop y verifica render sin throw. Incluye el
  * micro-ritual (Animated + timers) y el guard anti-doble-tap.
  */
-import { render } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
+const mockSave = jest.fn().mockResolvedValue('synced');
 let mockIsDesktop = false;
 
 jest.mock('expo-router', () => ({
@@ -17,6 +18,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(),
+  selectionAsync: jest.fn().mockResolvedValue(undefined),
   notificationAsync: jest.fn(),
   ImpactFeedbackStyle: { Light: 'light', Medium: 'medium' },
   NotificationFeedbackType: { Success: 'success' },
@@ -29,9 +31,13 @@ jest.mock('@/hooks/use-breakpoint', () => ({
 jest.mock('@/hooks/use-lifeflow', () => ({
   useLifeFlow: () => ({
     todayCheckIn: null,
-    saveCheckIn: jest.fn().mockResolvedValue('ok'),
+    saveCheckIn: (...a: unknown[]) => mockSave(...a),
     saveWellnessSession: jest.fn().mockResolvedValue(undefined),
-    state: { checkIns: [] },
+    protocolDay: 3,
+    state: {
+      checkIns: [], protocolStartDate: '2026-06-01', completedLessons: [], completedTasks: {}, wellnessSessions: [],
+      profile: { name: 'Ana Ruiz', painPoint: '' }, northStar: { purpose: '', identity: '', dailyReminder: '' },
+    },
   }),
 }));
 jest.mock('@/components/polaris', () => {
@@ -80,9 +86,28 @@ describe('el check-in no contesta por el usuario', () => {
     const { queryByText } = render(<CheckInScreen />);
     // Una pregunta por pantalla: abre en la primera, sin respuesta elegida.
     expect(queryByText('1 / 4 · ENERGÍA')).not.toBeNull();
-    expect(queryByText('TOCA UN NÚMERO')).not.toBeNull();
+    expect(queryByText('TOCA O DESLIZA')).not.toBeNull();
     expect(queryByText('GUARDAR')).toBeNull();
     // Y la lectura de capacidad no existe hasta que existan los cuatro.
     expect(queryByText(/INDICE DE CAPACIDAD|ÍNDICE DE CAPACIDAD/)).toBeNull();
+  });
+});
+
+describe('responder de punta a punta', () => {
+  it('las cuatro respuestas se guardan en la escala de siempre (respuesta × 2)', async () => {
+    mockIsDesktop = false;
+    const s = render(<CheckInScreen />);
+    const subir = () => fireEvent(s.getByRole('adjustable'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+    for (const siguiente of ['SIGUIENTE', 'SIGUIENTE', 'SIGUIENTE', 'GUARDAR']) {
+      // Sin responder, el botón no avanza.
+      fireEvent.press(s.getByText(siguiente));
+      expect(s.queryByText('TOCA O DESLIZA')).not.toBeNull();
+      subir(); // primera respuesta: el centro (3)
+      subir(); // y sube a 4
+      fireEvent.press(s.getByText(siguiente));
+    }
+    await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+    expect(mockSave.mock.calls[0][0]).toMatchObject({ energy: 8, clarity: 8, sleep: 8, stress: 8 });
+    expect(await s.findByText('CHECK-IN GUARDADO')).toBeTruthy();
   });
 });

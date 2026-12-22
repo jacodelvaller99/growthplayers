@@ -15,13 +15,16 @@ import {
   calcSovereignScore,
   calcSovereignTier,
   computeStreak,
+  dayNumberOf,
+  localDateKey,
   type SovereignCheckIn,
   type SovereignTier,
 } from './utils';
 
 import { RECENT_DAYS } from './narrativeLogic';
 
-const DAY_MS = 86_400_000;
+/** Los promedios miran las últimas 30 lecturas; la racha y los días, todas. */
+export const LECTURAS_PROMEDIO = 30;
 
 export interface ProtocolSnapshotInput {
   protocolStartDate: string;
@@ -56,15 +59,12 @@ export interface ProtocolSnapshot {
   baselineDay: number | null;
 }
 
-/** Día UTC (mismo criterio que `computeStreak`: los 10 primeros chars ISO). */
-const utcDay = (ms: number) => Math.floor(ms / DAY_MS);
-
 export function protocolSnapshot(input: ProtocolSnapshotInput): ProtocolSnapshot {
   const { checkIns, now } = input;
-  const nowMs = now.getTime();
+  const today = dayNumberOf(localDateKey(now));
 
-  const startMs = new Date(input.protocolStartDate).getTime();
-  const rawDay = Number.isFinite(startMs) ? Math.floor((nowMs - startMs) / DAY_MS) + 1 : 1;
+  const start = dayNumberOf(input.protocolStartDate);
+  const rawDay = Number.isFinite(start) ? today - start + 1 : 1;
   const protocolDay = Math.min(Math.max(rawDay, 1), 90);
 
   const hasReadings = checkIns.length > 0;
@@ -72,16 +72,17 @@ export function protocolSnapshot(input: ProtocolSnapshotInput): ProtocolSnapshot
 
   let daysSinceLastReading: number | null = null;
   if (hasReadings) {
-    const newest = Math.max(...checkIns.map((c) => new Date(c.date.slice(0, 10)).getTime()));
-    daysSinceLastReading = Math.max(0, utcDay(nowMs) - utcDay(newest));
+    const newest = Math.max(...checkIns.map((c) => dayNumberOf(c.date)));
+    daysSinceLastReading = Math.max(0, today - newest);
   }
   const readingToday = daysSinceLastReading === 0;
   const recentlyActive = daysSinceLastReading !== null && daysSinceLastReading <= RECENT_DAYS;
 
   // Promedios REDONDEADOS: los mismos que expone `useLifeFlow().averages`, así
   // la Tarjeta Soberana (app/perfil) y estas pantallas dan el mismo número.
+  const ultimas = checkIns.slice(0, LECTURAS_PROMEDIO);
   const avg = (pick: (c: SovereignCheckIn) => number) =>
-    Math.round(checkIns.reduce((a, c) => a + pick(c), 0) / checkIns.length);
+    Math.round(ultimas.reduce((a, c) => a + pick(c), 0) / ultimas.length);
   const score = hasReadings
     ? calcSovereignScore({
         energy: avg((c) => c.energy),
@@ -105,9 +106,8 @@ export function protocolSnapshot(input: ProtocolSnapshotInput): ProtocolSnapshot
       // Ventana abierta = la que empieza en la lectura más antigua de los
       // últimos 7 días (la regla de calcSovereignBaseline admite cualquier
       // inicio). Sin lectura en esa semana no hay ventana abierta → null.
-      const today = utcDay(nowMs);
       const recent = checkIns
-        .map((c) => utcDay(new Date(c.date.slice(0, 10)).getTime()))
+        .map((c) => dayNumberOf(c.date))
         .filter((d) => d <= today && today - d < 7);
       baselineDay = recent.length ? today - Math.min(...recent) + 1 : null;
     }

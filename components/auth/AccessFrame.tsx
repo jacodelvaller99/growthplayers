@@ -18,13 +18,13 @@ import {
   View,
   type TextInputProps,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Aparece } from '@/components/Aparece';
 import { PolarisLogo } from '@/components/PolarisLogo';
 import { Fonts, palette, spacing } from '@/constants/theme';
+import { LIGHT_BACKDROPS } from '@/constants/themeColors';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 // La estrella decorativa sigue al tema REAL (el atributo `data-theme` de
 // <html>), no al estado de React: en la captura de Norte en claro salía
@@ -38,7 +38,7 @@ function injectStarVar() {
   const style = document.createElement('style');
   style.id = 'polaris-decor-star';
   style.textContent =
-    `:root{${STAR_VAR}:${palette.gold}}[data-theme="light"]{${STAR_VAR}:${palette.starOnLight}}`;
+    `:root{${STAR_VAR}:${palette.gold}}${LIGHT_BACKDROPS.map((b) => `[data-theme="${b}"]`).join(',')}{${STAR_VAR}:${palette.starOnLight}}`;
   document.head.appendChild(style);
 }
 
@@ -71,13 +71,10 @@ export function AccessFrame({
 }: FrameProps) {
   const insets = useSafeAreaInsets();
   const { isDesktop } = useBreakpoint();
-  const reduced = useReducedMotion();
   const starColor = useDecorStarColor();
 
   const column = (
-    <Animated.View
-      style={styles.column}
-      entering={reduced ? undefined : FadeIn.duration(220)}>
+    <Aparece style={styles.column}>
       <View style={styles.metaRow}>
         <View style={styles.metaLeft}>
           {brand && <PolarisLogo size={18} color={palette.gold} />}
@@ -102,7 +99,7 @@ export function AccessFrame({
       </View>
 
       <View style={styles.bottom}>{bottom}</View>
-    </Animated.View>
+    </Aparece>
   );
 
   return (

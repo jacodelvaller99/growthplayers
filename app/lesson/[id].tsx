@@ -1,3 +1,4 @@
+import { localDateKey } from '@/lib/utils';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -222,7 +223,7 @@ function TaskForm({
 
 /** Clave local: el día (AAAA-MM-DD) en que ya se ofreció la pausa. */
 const RITUAL_DAY_KEY = 'lesson-ritual-day';
-const hoyClave = () => new Date().toISOString().slice(0, 10);
+const hoyClave = () => localDateKey(new Date());
 
 function FocusRitualModal({
   visible,

@@ -77,7 +77,7 @@ export function BottomNavigation() {
           height: isDesktop ? 0 : tabBarHeight,
           paddingBottom: insets.bottom + 6,
           paddingTop: 8,
-          // Hidden on desktop — navigation via DesktopSidebar
+          // Hidden on desktop — navigation via BarraSuperior
           display: isDesktop ? 'none' : 'flex',
         },
         tabBarBackground:

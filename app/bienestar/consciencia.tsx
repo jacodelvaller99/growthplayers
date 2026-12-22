@@ -15,6 +15,7 @@
  * reusan los ids viejos donde la emoción es la misma, y `LEGACY` traduce el
  * resto al cargar, así una semana ya guardada no se pierde.
  */
+import { AnillosCalma } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -140,7 +141,8 @@ export default function ConscienciaScreen() {
       meta="BIENESTAR · MENTE"
       metaRight="ESTA SEMANA"
       title="Tu calma"
-      sub="¿Qué sentiste esta semana? Marca lo que reconozcas. No es una nota: es una mirada honesta.">
+      sub="¿Qué sentiste esta semana? Marca lo que reconozcas. No es una nota: es una mirada honesta."
+      viva={<AnillosCalma n={marked.length} total={EMOTIONS.length} />}>
       <View style={s.grid}>
         {EMOTIONS.map((e) => {
           const on = marked.includes(e.hz);

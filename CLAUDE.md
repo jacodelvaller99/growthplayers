@@ -22,7 +22,7 @@ npx tsc --noEmit        # TypeScript check (no build output)
 # Quality gates
 npm run typecheck       # tsc --noEmit — debe salir 0
 
-# Tests — suite real en __tests__/unit/ (204 tests, 14 suites):
+# Tests — suite real en __tests__/unit/ (1.428 tests, 160 suites):
 #   utils · mentorship · themeColors (paridad dark/light + cv) · moderation (filtro UGC)
 #   mentor (fallback + honestidad/crisis) · sse · memory · mentorExecution · biometric
 #   confrontationLogic · wearablesNative · observability (logSilentError) · subscription (resolveEntitlement)
@@ -87,7 +87,7 @@ All are `EXPO_PUBLIC_*` (inlined at build time, client-side only). Defined in `a
 
 ```
 app/
-  _layout.tsx          # Root: fonts, auth guard, ThemeProvider, ErrorBoundary, DesktopSidebar
+  _layout.tsx          # Root: fonts, auth guard, ThemeProvider, ErrorBoundary, BarraSuperior
   (auth)/              # Login / register / welcome — redirected to when unauthenticated
   (onboarding)/        # Profile wizard + CONSENT GATE (términos/privacidad/salud) — redirected to when !onboardingCompleted
   (tabs)/              # Barra (2026-11-04): HOY (comando) · NORMAN (mentor) · PROGRESO · YO (yo: perfil + cuenta); norte y programas son rutas ocultas (href:null)
@@ -109,7 +109,14 @@ app/
 
 **Auth guards (3 capas):** `app/index.tsx` redirige al entrar (no auth → `/(auth)`, sin onboarding → `/(onboarding)`); `app/(tabs)/_layout.tsx:143` repite el check para el grupo de tabs; y `MainStack` en `app/_layout.tsx` envuelve TODAS las rutas privadas en `<Stack.Protected guard={…}>` — un deep link sin sesión nunca renderiza contenido privado (verificado E2E en prod). Públicas: `index`, `(auth)`, `(onboarding)`, `legal/*`, `pricing`, `oauth/*/callback`.
 
-Desktop (web ≥1200px): `DesktopSidebar` is rendered as a flex row sibling to the main stack. Bottom tab bar is hidden (`display: 'none'`). Controlled by `useBreakpoint()`.
+Desktop (web ≥1200px): `BarraSuperior` (HOY · NORMAN · PROGRESO · YO + buscador, tecla `/`) va encima del stack; la barra inferior se oculta. Controlled by `useBreakpoint()`. Ya no existe `DesktopSidebar`.
+
+**Rediseño del cliente (2026-12-22): una idea y una cosa viva por pantalla.**
+- Pantalla nueva = `components/pantalla.tsx` (`Pantalla` con `viva`, `BotonOro`, `Pliegue`). Las figuras viven en `components/viva.tsx`; la estrella crece con los días (`lib/estrellaLogic.ts`).
+- **Buscador** (`components/Buscador.tsx`, `lib/buscadorLogic.ts`, `app/buscar.tsx`): se escribe la necesidad («no puedo dormir»). Una frase de crisis muestra ayuda humana, nunca resultados.
+- **Entradas animadas: usar `components/Aparece.tsx`, no `entering` directo.** En web, `entering` de reanimated oculta el contenido hasta que arranca la animación, y si la pantalla se redibuja justo entonces se queda en negro.
+- **El día es el local**: `localDateKey`/`dayKeyOf` de `lib/utils.ts`. Nunca `toISOString().slice(0, 10)`: en Colombia, después de las 7 p. m. da el día siguiente.
+- Cuenta y preferencias viven en `app/perfil/ajustes.tsx`.
 
 ### Global State — `useLifeFlow` hook
 

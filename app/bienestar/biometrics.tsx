@@ -6,6 +6,7 @@
  * sin reloj, reloj sin datos (con la fecha real del último envío) o datos —
  * y si los datos no son de hoy, se dice de qué día son.
  */
+import { ArcosReloj } from '@/components/viva';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -95,6 +96,7 @@ function BiometricsBody({ onSynced }: { onSynced: () => void }) {
         meta="TU RELOJ"
         title="Conecta tu reloj."
         sub="Con tu sueño y tu pulso, Norman te habla de cómo estás de verdad, no solo de cómo te sientes."
+        viva={<ArcosReloj valores={[null, null, null]} />}
         hero={
           <TarjetaOro
             meta="OURA · WHOOP · APPLE · GARMIN"
@@ -128,7 +130,7 @@ function BiometricsBody({ onSynced }: { onSynced: () => void }) {
   // ── Con datos ──────────────────────────────────────────────────────────────
   const cuando = haceCuanto(today.date);
   const titulo = today.recovery_score != null
-    ? `Recuperación: ${recoveryLabel(today.recovery_score).toLowerCase()}.`
+    ? `Recuperación: ${recoveryLabel(today.recovery_score).toLowerCase().replace(/o$/, 'a')}.`
     : 'Esto dice tu reloj.';
   // La frase de Norman habla de "hoy": solo se muestra si los datos son de hoy.
   const insight = cuando === 'hoy' && today.hrv_ms ? hrvToNormanLanguage(today.hrv_ms, averages?.hrv ?? null) : null;
@@ -161,6 +163,16 @@ function BiometricsBody({ onSynced }: { onSynced: () => void }) {
       metaRight={dailyData.length > 1 ? `${dailyData.length} DÍAS CON DATOS` : undefined}
       title={titulo}
       sub={sub}
+      viva={(
+        <View>
+          <ArcosReloj valores={[
+            today.recovery_score != null ? today.recovery_score / 100 : null,
+            today.sleep_score != null ? today.sleep_score / 100 : today.sleep_duration_min != null ? today.sleep_duration_min / 480 : null,
+            today.steps != null ? today.steps / 10000 : null,
+          ]} />
+          <Text style={s.leyenda}>De afuera hacia adentro: recuperación, sueño y pasos.</Text>
+        </View>
+      )}
       hero={syncCard}
       footer={footer}>
       {rows.map((r) => <Fila key={r.label} label={r.label} value={r.value as string} />)}
@@ -176,5 +188,6 @@ export default function BiometricsScreen() {
 }
 
 const s = StyleSheet.create({
+  leyenda: { marginTop: 16, fontFamily: Fonts.sans, fontSize: 14, lineHeight: 20, color: palette.smoke, textAlign: 'center' },
   footer: { fontFamily: Fonts.sans, fontSize: 13, lineHeight: 19, color: palette.smoke },
 });

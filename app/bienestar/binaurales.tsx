@@ -1,3 +1,4 @@
+import { Ondas } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -328,6 +329,7 @@ function BinauralPlayer({
         <Text style={play.title}>{purpose.name}</Text>
         <Text style={play.desc}>{purpose.detail}</Text>
 
+        <Ondas amp={running ? 1 : 0.35} lado={200} />
         <Text style={play.time} accessibilityRole="timer">{formatTime(started ? remaining : targetSecs)}</Text>
 
         {!started && (
@@ -449,6 +451,7 @@ export default function BinauralesScreen() {
       meta="BIENESTAR · CALMA"
       title="Sonidos"
       sub="Para concentrarte o calmarte. Usa audífonos. Si te mareas, para."
+      viva={<Ondas />}
       hero={
         <TarjetaOro
           meta="PARA AHORA"
@@ -513,8 +516,8 @@ const play = StyleSheet.create({
   },
   desc: { marginTop: spacing.md, fontFamily: Fonts.sans, fontSize: 16, lineHeight: 24, color: palette.ash },
   time: {
-    marginTop: spacing.xxl, fontFamily: Fonts.display, fontWeight: '700',
-    fontSize: 72, lineHeight: 80, color: palette.ivory, fontVariant: ['tabular-nums'],
+    marginTop: spacing.sm, textAlign: 'center', fontFamily: Fonts.display, fontWeight: '700',
+    fontSize: 56, lineHeight: 64, color: palette.ivory, fontVariant: ['tabular-nums'],
   },
   groupLabel: {
     marginTop: spacing.xl, fontFamily: Fonts.display, fontWeight: '700',

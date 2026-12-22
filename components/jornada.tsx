@@ -22,6 +22,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, ZoomIn 
 import { MilestoneToast } from '@/components/narrative';
 import { GoldAccentCard, PremiumCard, PrimaryButton, SecondaryButton } from '@/components/polaris';
 import { Fonts, palette, spacing, typography } from '@/constants/theme';
+import { Aparece } from '@/components/Aparece';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { JORNADA_LABEL, JORNADA_STEPS, type Jornada, type JornadaStep, type JornadaStepState } from '@/lib/jornadaLogic';
 import type { Milestone } from '@/lib/narrativeLogic';
@@ -67,9 +68,9 @@ function StepItem({ step, state, index }: { step: JornadaStep; state: JornadaSte
             isDone ? 'hecho' : isCurrent ? 'paso actual' : 'pendiente'
           }`}>
           {isDone ? (
-            <Animated.View entering={reducedMotion ? undefined : ZoomIn.springify().damping(20).stiffness(180)}>
+            <Aparece entering={ZoomIn.springify().damping(20).stiffness(180)}>
               <MaterialIcons name="check" size={13} color={palette.ivory} />
-            </Animated.View>
+            </Aparece>
           ) : (
             <Text style={[s.stepNum, isCurrent && s.stepNumCurrent]}>{index + 1}</Text>
           )}

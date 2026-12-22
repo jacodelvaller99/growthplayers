@@ -1,3 +1,4 @@
+import { SolQueBaja } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams } from 'expo-router';
@@ -232,6 +233,7 @@ function MeditationPlayer({
           </Text>
         )}
 
+        <View style={player.sol}><SolQueBaja p={started ? 1 - remaining / totalSeconds : 0} lado={200} /></View>
         <Text style={player.timeText} accessibilityRole="timer">{timeLabel}</Text>
 
         {started && (
@@ -333,6 +335,7 @@ export default function MeditacionScreen() {
       meta="BIENESTAR · CALMA"
       title="Meditación"
       sub={introLine}
+      viva={<SolQueBaja p={0.35} />}
       hero={
         <TarjetaOro
           meta="PARA AHORA"
@@ -410,9 +413,10 @@ const player = StyleSheet.create({
   sessionDesc: { marginTop: spacing.md, fontFamily: Fonts.sans, fontSize: 16, lineHeight: 24, color: palette.ash },
   evidence: { marginTop: spacing.sm, fontFamily: Fonts.sans, fontSize: 13, lineHeight: 18, color: palette.smoke },
   timeText: {
-    marginTop: spacing.xxxl, fontFamily: Fonts.display, fontWeight: '700',
-    fontSize: 72, lineHeight: 80, color: palette.ivory, fontVariant: ['tabular-nums'],
+    marginTop: spacing.lg, textAlign: 'center', fontFamily: Fonts.display, fontWeight: '700',
+    fontSize: 56, lineHeight: 64, color: palette.ivory, fontVariant: ['tabular-nums'],
   },
+  sol: { marginTop: spacing.xl },
   guide: { marginTop: spacing.xl, gap: spacing.md },
   guideText: { fontFamily: Fonts.sans, fontSize: 17, lineHeight: 26, color: palette.ash },
   northStarText: {

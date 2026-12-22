@@ -26,6 +26,7 @@ import {
 } from '@/components/polaris';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { Aparece } from '@/components/Aparece';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { analytics } from '@/lib/analytics';
 import { AI_PROVIDERS_LABEL, aiConsentEntry, markAiConsentLocal } from '@/lib/aiConsent';
@@ -303,9 +304,9 @@ export default function OnboardingScreen() {
       {/* Un solo wrapper para el step activo (los 6 bloques son mutuamente
           excluyentes): key={step} lo remonta al cambiar de paso, disparando
           entering/exiting — sin esto el corte entre steps era seco. */}
-      <Animated.View
+      <Aparece
         key={`step-${step}`}
-        entering={reducedMotion ? undefined : FadeInRight.duration(220)}
+        entering={FadeInRight.duration(220)}
         exiting={reducedMotion ? undefined : FadeOutLeft.duration(160)}>
       {/* ─────────────────────────────────────────── STEP 0 — BIENVENIDA ── */}
       {/* Qué es Polaris en un vistazo: la historia de 90 días en tres actos.
@@ -607,7 +608,7 @@ export default function OnboardingScreen() {
           ) : null}
         </PremiumCard>
       )}
-      </Animated.View>
+      </Aparece>
     </ScrollView>
     </KeyboardAvoidingView>
   );

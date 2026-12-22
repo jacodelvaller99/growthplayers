@@ -189,7 +189,8 @@ function buildContext(
   state: ReturnType<typeof useLifeFlow>['state'],
   protocolDay: number,
 ): MentorContext {
-  const latest = state.checkIns[state.checkIns.length - 1] ?? null;
+  // `checkIns` va del más nuevo al más viejo.
+  const latest = state.checkIns[0] ?? null;
   return {
     userName: state.profile.name ?? 'Operador',
     role: state.profile.role ?? 'Empresario',
@@ -203,7 +204,7 @@ function buildContext(
     activeModuleProgress: 0,
     northStar: state.northStar,
     todayCheckIn: latest,
-    recentCheckIns: state.checkIns.slice(-14).reverse(),
+    recentCheckIns: state.checkIns.slice(0, 14),
     messageCount: state.mentorMessages.length,
   };
 }

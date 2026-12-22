@@ -18,7 +18,7 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { Colors, palette } from '@/constants/theme';
 import OfflineBanner from '@/components/OfflineBanner';
 import PWAInstallBanner from '@/components/PWAInstallBanner';
-import { DesktopSidebar } from '@/components/DesktopSidebar';
+import { BarraSuperior } from '@/components/BarraSuperior';
 import { ToastProvider } from '@/context/ToastContext';
 import { AppThemeProvider } from '@/hooks/use-app-theme';
 import { AppModeProvider } from '@/hooks/use-app-mode';
@@ -102,6 +102,7 @@ function MainStack() {
       {/* ── Públicas ── */}
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+      <Stack.Screen name="+not-found" options={{ headerShown: false }} />
       <Stack.Screen name="cuenta-lifeflow" options={{ headerShown: false }} />
       <Stack.Screen name="legal/privacidad" options={{ headerShown: false }} />
       <Stack.Screen name="legal/terminos" options={{ headerShown: false }} />
@@ -115,6 +116,8 @@ function MainStack() {
       <Stack.Protected guard={guard}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="checkin" options={{ headerShown: false, presentation: 'modal', animation: 'slide_from_bottom', gestureEnabled: true }} />
+        <Stack.Screen name="buscar" options={{ headerShown: false }} />
+        <Stack.Screen name="perfil/ajustes" options={{ headerShown: false }} />
         <Stack.Screen name="ritual" options={{ headerShown: false }} />
         <Stack.Screen name="mentoria/index" options={{ headerShown: false }} />
         <Stack.Screen name="navegar/index" options={{ headerShown: false }} />
@@ -195,13 +198,13 @@ function MainStack() {
   );
 }
 
-// ─── AppShell — sidebar visibility based on current route ────────────────────
+// ─── AppShell — la barra de arriba (computador) según la ruta ────────────────
 // Must be a child component so useSegments() runs inside the navigation tree.
 function AppShell() {
   const { isDesktop } = useBreakpoint();
   const segments = useSegments();
 
-  // Hide sidebar during auth and onboarding flows for full-focus immersion,
+  // Hide the bar during auth and onboarding flows for full-focus immersion,
   // and inside admin — app/admin/_layout.tsx paints its own Sidebar, so both
   // together doubled the nav chrome on desktop.
   const isImmersive =
@@ -209,22 +212,16 @@ function AppShell() {
     (segments as string[])[0] === '(onboarding)' ||
     (segments as string[])[0] === 'cuenta-lifeflow' ||
     (segments as string[])[0] === 'admin';
-  const showSidebar = Platform.OS === 'web' && isDesktop && !isImmersive;
+  const conBarra = Platform.OS === 'web' && isDesktop && !isImmersive;
 
-  if (showSidebar) {
-    return (
-      <View style={{ flex: 1, flexDirection: 'row', backgroundColor: palette.black }}>
-        <DesktopSidebar />
-        <View style={{ flex: 1, backgroundColor: palette.black }}>
-          <MainStack />
-          <StatusBar style="light" />
-        </View>
-      </View>
-    );
-  }
+  // Un solo árbol: al cruzar el ancho de computador solo entra o sale la barra.
+  // Antes cambiaba el árbol entero y la pantalla se volvía a montar.
   return (
     <View style={{ flex: 1, backgroundColor: palette.black }}>
-      <MainStack />
+      {conBarra && <BarraSuperior />}
+      <View style={{ flex: 1 }}>
+        <MainStack />
+      </View>
       <StatusBar style="light" />
     </View>
   );
@@ -349,7 +346,7 @@ export default function RootLayout() {
                 <PWAInstallBanner />
                 <HeroMoments />
                 <TourButton />
-                {/* AppShell handles sidebar visibility based on route (hides on auth/onboarding) */}
+                {/* AppShell handles top bar visibility based on route (hides on auth/onboarding) */}
                 <AppShell />
                 </ToastProvider>
               </LifeFlowProvider>

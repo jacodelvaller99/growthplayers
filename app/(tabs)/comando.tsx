@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMetricasDia } from '@/hooks/use-metricas-dia';
@@ -20,10 +20,12 @@ import {
   useScreen,
 } from '@/components/polaris';
 import { ACTIVE_MODULE } from '@/data/modules';
-import { currentWeek, currentWeekNumber, TOTAL_WEEKS } from '@/data/mentorship';
-import { Fila, Pantalla, TarjetaOro } from '@/components/pantalla';
+import { BotonOro, Fila, Pantalla } from '@/components/pantalla';
+import { PuertaBuscador } from '@/components/Buscador';
+import { EstrellaDias } from '@/components/viva';
+import { armarEstrella } from '@/lib/estrellaLogic';
 import { HistoriaDelDia } from '@/components/HistoriaDelDia';
-import { spacing } from '@/constants/theme';
+import { Fonts, palette, spacing } from '@/constants/theme';
 import { protocolSnapshot } from '@/lib/protocolSnapshot';
 import { selectTurno, type TurnoKind } from '@/lib/turnoLogic';
 import { fetchCoachIntelligence } from '@/lib/coachIntelligence';
@@ -108,12 +110,7 @@ export default function DashboardScreen() {
   // dejó intacto el 1 —que es el que manda en cuanto hay ML—, donde el mismo
   // defecto seguía vivo. Los peldaños 2 y 3 son la degradación (sin ML, sin
   // red, sin consentimiento): el ML afina, no habilita.
-  const daysSinceLastCheckIn = useMemo(() => {
-    if (todayCheckIn) return 0;
-    if (!latestCheckIn?.date) return null;
-    const ms = Date.now() - new Date(latestCheckIn.date).getTime();
-    return Math.max(0, Math.floor(ms / 86_400_000));
-  }, [todayCheckIn, latestCheckIn?.date]);
+  const daysSinceLastCheckIn = snap.daysSinceLastReading;
 
   // Peldaño 1: la narrativa de coaching. `fetchCoachIntelligence` degrada a
   // vacío por su cuenta (sin red, sin datos, sin ML), así que un fallo aquí
@@ -365,13 +362,13 @@ export default function DashboardScreen() {
     );
   }
 
-  // ── HOY (rediseño) ────────────────────────────────────────────────────────
-  // Una pantalla, una decisión: la tarjeta amarilla es SIEMPRE el turno de
-  // `selectTurno` (antes del check-in, el turno ES el check-in). Debajo, solo
-  // tres filas para lo que sigue. El resto de la información vive donde se
-  // usa: puntaje y tendencias en Progreso, prácticas en Bienestar.
+  // ── HOY ───────────────────────────────────────────────────────────────────
+  // Una pantalla, una decisión: el botón amarillo es SIEMPRE el turno de
+  // `selectTurno` (antes del check-in, el turno ES el check-in). La estrella es
+  // la cosa viva: 90 rayos, uno por día, y crece con cada día encendido.
   const firstName = state.profile.name.split(' ')[0] || state.profile.name;
   const pendingCheckIn = turno.route === '/checkin';
+  const estrella = armarEstrella({ checkIns: state.checkIns, inicio: state.protocolStartDate, now: new Date() });
   const anomalyLine =
     intelligence.anomaly_detected && intelligence.anomaly_type
       ? intelligence.anomaly_type === 'mood_drop'
@@ -380,30 +377,35 @@ export default function DashboardScreen() {
           ? 'Se cortó tu racha'
           : 'Notó un cambio en tus datos'
       : null;
-  const week = currentWeek(protocolDay);
+  const sub = !snap.hasReadings
+    ? 'Aquí va a crecer tu estrella. Se enciende con tu primer día.'
+    : estrella.hoyEncendido
+      ? `Llevas ${estrella.encendidos} ${estrella.encendidos === 1 ? 'día encendido' : 'días encendidos'}.`
+      : `Es tu día ${protocolDay}. Cuéntame cómo llegas.`;
+  // Antes del check-in habla el arco; después, por qué toca lo que toca.
+  const nota = pendingCheckIn
+    ? arc.line
+    : turno.source === 'narrative' ? `${turno.headline.replace(/\.?$/, '.')} ${turno.why}` : turno.why;
 
   return (
     <Pantalla
       meta={todayLabel().toUpperCase()}
       metaRight={`DÍA ${protocolDay} / 90`}
-      title={`Hola,\n${firstName}.`}
-      sub={arc.line}
+      title={estrella.hoyEncendido ? 'Hoy ya\ncuenta.' : `Hola,\n${firstName}.`}
+      sub={sub}
+      viva={<EstrellaDias estrella={estrella} />}
       hero={
-        <TarjetaOro
-          meta={pendingCheckIn ? 'CHECK-IN' : 'TU SIGUIENTE PASO'}
-          metaRight={pendingCheckIn ? '2 MIN' : todayCheckIn ? `ESTADO ${coherenceToday} / 10` : undefined}
-          // Con narrativa, el titular dice QUÉ pasa («Cierra lo que dijiste que
-          // harías»); el verbo suelto («Hablar con Norman») no lo decía.
-          title={pendingCheckIn ? '¿Cómo\nllegas hoy?' : turno.source === 'narrative' ? turno.headline : capitalize(turno.verb)}
-          detail={pendingCheckIn ? undefined : turno.why}
+        <BotonOro
+          label={pendingCheckIn ? 'ENCENDER MI DÍA' : turno.verb.toUpperCase()}
           onPress={() => router.push(turno.route as never)}
         />
-      }
-      >
+      }>
+      {!isDesktop && <PuertaBuscador />}
       {/* Staff en teléfono: Hoy es donde se aterriza, así que el cambio de modo
-          va también aquí (en escritorio está en la barra lateral). */}
+          va también aquí (en el computador está en la barra de arriba). */}
       {!isDesktop && <ModeSwitch current="client" style={mob.modeSwitchTop} />}
       <MilestoneToast milestone={milestone} />
+      {!!nota && <Text style={mob.nota}>{nota}</Text>}
       {!!anomalyLine && (
         <Fila label="NORMAN NOTÓ" value={anomalyLine} tone="warn" onPress={() => router.push('/(tabs)/mentor' as never)} />
       )}
@@ -415,33 +417,13 @@ export default function DashboardScreen() {
       />
       <Fila
         label="MENTORÍA"
-        value={`Semana ${currentWeekNumber(protocolDay)} de ${TOTAL_WEEKS} · ${week.phase === 'Onboarding' ? 'Empezar' : week.phase}`}
+        value="Tu semana y tus acuerdos"
         onPress={() => router.push('/mentoria' as never)}
       />
-      <Fila
-        label="COMUNIDAD"
-        value="Lo que comparten los demás"
-        onPress={() => router.push('/bienestar/comunidad' as never)}
-      />
-      <Fila
-        label="BIENESTAR"
-        value="Todas las prácticas"
-        onPress={() => router.push('/bienestar' as never)}
-      />
-      <Fila
-        label="NAVEGAR POLARIS"
-        value="Cómo usar la app, en video"
-        onPress={() => router.push('/navegar' as never)}
-        last
-      />
+      <Fila label="BIENESTAR" value="¿Qué necesitas ahora?" onPress={() => router.push('/bienestar' as never)} />
+      <Fila label="COMUNIDAD" value="Lo que comparten los demás" onPress={() => router.push('/bienestar/comunidad' as never)} last />
     </Pantalla>
   );
-}
-
-/** «HACER MI CHECK-IN» → «Hacer mi check-in»: el turno viene en mayúsculas de la lógica. */
-function capitalize(verb: string) {
-  const lower = verb.toLowerCase().replace(/norman/g, 'Norman');
-  return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
 const styles = StyleSheet.create({
@@ -459,4 +441,5 @@ const styles = StyleSheet.create({
 
 const mob = StyleSheet.create({
   modeSwitchTop: { marginBottom: spacing.lg },
+  nota: { fontFamily: Fonts.sans, fontSize: 17, lineHeight: 26, color: palette.ash, maxWidth: 640, marginBottom: 32 },
 });

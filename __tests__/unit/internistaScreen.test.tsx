@@ -43,6 +43,7 @@ jest.mock('@/components/polaris', () => {
     useScreen: () => ({ root: {}, content: {} }),
   };
 });
+jest.mock('@/components/viva', () => ({ Rango: () => null }));
 // El consentimiento usa la gramática `Pantalla`; con Platform 'web' reanimated
 // pide `document`, así que se sustituye por un contenedor plano.
 jest.mock('@/components/pantalla', () => {

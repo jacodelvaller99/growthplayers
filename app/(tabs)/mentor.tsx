@@ -45,6 +45,7 @@ import { useToast } from '@/context/ToastContext';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { useMentorMemory } from '@/hooks/useMentorMemory';
 import { useGestureSheet } from '@/hooks/use-gesture-sheet';
+import { Aparece } from '@/components/Aparece';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useUserIntelligence } from '@/hooks/useUserIntelligence';
 import { analytics } from '@/lib/analytics';
@@ -418,7 +419,6 @@ function MentorScreenInner() {
 
   const scrollRef = useRef<ScrollView>(null);
   // Flag to track auto-send from quick chips (set after submit is defined)
-  const pendingInitialPrompt = useRef(initialPrompt ?? null);
 
   // Opening message — recomputes when check-in loads (async from Supabase)
   const openingMessage = useMemo(
@@ -747,14 +747,18 @@ function MentorScreenInner() {
 
   // ── Auto-send prompt from home screen quick chips ───────────────────────────
   // Placed after `submit` so it's available in closure without TDZ error
+  // Depende del parámetro y no del montaje: la pestaña queda viva, y lo que se
+  // mandaba con Norman ya abierto se perdía. Al enviarlo se limpia, para poder
+  // mandar lo mismo otra vez.
   useEffect(() => {
-    const prompt = pendingInitialPrompt.current;
-    if (!prompt) return;
-    pendingInitialPrompt.current = null;
-    const timer = setTimeout(() => submit(prompt), 800);
+    if (!initialPrompt) return;
+    const timer = setTimeout(() => {
+      router.setParams({ initialPrompt: undefined });
+      submit(initialPrompt);
+    }, 800);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [initialPrompt]);
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
@@ -911,8 +915,8 @@ function MentorScreenInner() {
                 />
               </Pressable>
               {showBasis ? (
-                <Animated.View
-                  entering={reducedMotion ? undefined : FadeIn.duration(160).easing(Easing.bezier(...EASING_HOUSE))}
+                <Aparece
+                  entering={FadeIn.duration(160).easing(Easing.bezier(...EASING_HOUSE))}
                   exiting={reducedMotion ? undefined : FadeOut.duration(120).easing(Easing.bezier(...EASING_HOUSE))}
                   style={styles.basisList}>
                   <Text style={styles.noCheckin}>
@@ -921,7 +925,7 @@ function MentorScreenInner() {
                       : 'Aún no hay lectura de hoy.'}
                   </Text>
                   <BasisRows />
-                </Animated.View>
+                </Aparece>
               ) : null}
       
       

@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Fonts, palette } from '@/constants/theme';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
-import { Fila, Pantalla, TarjetaOro } from '@/components/pantalla';
+import { Fila, Pantalla, Pliegue, TarjetaOro } from '@/components/pantalla';
 import { selectTurno } from '@/lib/turnoLogic';
 
 
@@ -29,6 +29,14 @@ const BLOCKS: Block[] = [
   { route: '/bienestar/sueno',       icon: 'bedtime',          label: 'SUEÑO',       sub: 'descansa mejor',       color: palette.ash, type: 'sleep'      },
   { route: '/bienestar/biblioteca',  icon: 'local-library',    label: 'BIBLIOTECA',  sub: 'audios y lecturas',    color: palette.ash, type: 'library'    },
   { route: '/bienestar/diario',      icon: 'edit-note',        label: 'DIARIO',      sub: 'procesa el día',       color: palette.ash, type: 'journal'    },
+];
+
+// La pregunta de entrada: por lo que se necesita, no por el nombre de la técnica.
+const NECESIDADES: { q: string; a: string; route: string }[] = [
+  { q: 'BAJAR EL RITMO', a: 'Respirar', route: '/bienestar/respiracion' },
+  { q: 'TENER ENERGÍA',  a: 'Moverte', route: '/bienestar/movimiento' },
+  { q: 'DORMIR',         a: 'Audio para acostarte', route: '/bienestar/sueno' },
+  { q: 'SOLTAR ALGO',    a: 'Escribir lo que traes', route: '/bienestar/diario' },
 ];
 
 // Cuatro grupos, de lo más respaldado por evidencia a lo complementario.
@@ -90,15 +98,8 @@ export default function BienestarHub() {
 
 
 
-  // "HOY" — antes era SOLO el reloj de pared: `new Date().getHours()` y tres
-  // ramas fijas, con `useMemo(…, [])`. Cero señal del usuario. Daba lo mismo
-  // venir reventado de estrés que en tu mejor día: el hub proponía lo mismo.
-  //
-  // Ahora pregunta primero al turno (lib/turnoLogic.ts), que es la única
-  // opinión de la app. Si el turno apunta a una práctica de este hub, esa es
-  // LA propuesta — una sola, con su porqué real. Si apunta a otro sitio
-  // (check-in, Norman, protocolo), no lo forzamos aquí: el reloj vuelve como
-  // punto de partida honesto, que es lo que siempre fue.
+  // La propuesta sale del turno (lib/turnoLogic.ts), que es la única opinión
+  // de la app, y solo si apunta a una práctica de este hub.
   const turno = useMemo(() => selectTurno({
     narrative: null,
     kind: null,
@@ -113,55 +114,43 @@ export default function BienestarHub() {
     [turno.route],
   );
 
-  const todayPicks = useMemo<Block[]>(() => {
-    if (turnoBlock) return [turnoBlock];
-    const hour = new Date().getHours();
-    const byType = (t: Block['type']) => BLOCKS.find((b) => b.type === t);
-    const order: Block['type'][] =
-      hour < 11 ? ['breathing', 'binaural']
-      : hour >= 20 ? ['sleep', 'meditation']
-      : ['meditation', 'breathing'];
-    return order.map(byType).filter((b): b is Block => Boolean(b));
-  }, [turnoBlock]);
-
-  /** El porqué real cuando el turno manda; si no, el texto de siempre. */
-  const todayHint = turnoBlock ? turno.why : 'Para tu momento del día. Empieza por aquí.';
-
-  // ── BIENESTAR (rediseño) ───────────────────────────────────────────────────
-  // Una práctica propuesta en grande (la que pide tu día) y, debajo, todo el
-  // catálogo como filas agrupadas — de lo más respaldado a lo complementario.
-  const propuesta = todayPicks[0];
   const capital = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
 
   return (
     <Pantalla
       meta="BIENESTAR"
       metaRight={stats.weekMinutes > 0 ? `${stats.weekMinutes} MIN ESTA SEMANA` : undefined}
-      title={'Tu cuerpo,\ntu mente.'}
-      sub="Elige una. Diez minutos bastan."
-      hero={propuesta ? (
+      title={'¿Qué\nnecesitas?'}
+      sub={turnoBlock ? undefined : 'Elige una. Diez minutos bastan.'}
+      // Solo hay propuesta cuando sale de TU check-in; si no, eliges tú.
+      hero={turnoBlock ? (
         <TarjetaOro
           meta="PARA HOY"
-          title={capital(propuesta.label)}
-          detail={todayHint}
-          onPress={() => router.push(propuesta.route as never)}
+          title={capital(turnoBlock.label)}
+          detail={turno.why}
+          onPress={() => router.push(turnoBlock.route as never)}
         />
       ) : undefined}>
-      <Fila label="TU RELOJ" value="Cómo dormiste y cómo estás" onPress={() => router.push('/bienestar/biometrics' as never)} last />
-      {GROUPS.map((g) => (
-        <View key={g.id} style={styles.group}>
-          <Text style={styles.groupLabel}>{g.label}</Text>
-          {g.items.map((b, i) => (
-            <Fila
-              key={b.route}
-              label={b.label}
-              value={b.sub.charAt(0).toUpperCase() + b.sub.slice(1)}
-              onPress={() => router.push(b.route as never)}
-              last={i === g.items.length - 1}
-            />
-          ))}
-        </View>
+      {NECESIDADES.map((n) => (
+        <Fila key={n.q} label={n.q} value={n.a} onPress={() => router.push(n.route as never)} />
       ))}
+      <Fila label="TU RELOJ" value="Cómo dormiste y cómo estás" onPress={() => router.push('/bienestar/biometrics' as never)} />
+      <Pliegue label="VER TODO" value="Las prácticas" last>
+        {GROUPS.map((g) => (
+          <View key={g.id} style={styles.group}>
+            <Text style={styles.groupLabel}>{g.label}</Text>
+            {g.items.map((b, i) => (
+              <Fila
+                key={b.route}
+                label={b.label}
+                value={b.sub.charAt(0).toUpperCase() + b.sub.slice(1)}
+                onPress={() => router.push(b.route as never)}
+                last={i === g.items.length - 1}
+              />
+            ))}
+          </View>
+        ))}
+      </Pliegue>
     </Pantalla>
   );
 }

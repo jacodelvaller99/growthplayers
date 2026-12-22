@@ -1,3 +1,4 @@
+import { Renglones } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -20,6 +21,7 @@ import { Pantalla } from '@/components/pantalla';
 import { useScreen } from '@/components/polaris';
 import { Fonts, palette, radii, spacing, EASING_HOUSE, DURATION_HOUSE } from '@/constants/theme';
 import { logJornadaStep, useJornada } from '@/hooks/use-jornada';
+import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { withStepDone, type Jornada } from '@/lib/jornadaLogic';
@@ -77,6 +79,7 @@ function EntryTypeChip({ t, active, onPress }: { t: (typeof ENTRY_TYPES)[number]
 }
 
 export default function DiarioScreen() {
+  const { isDesktop } = useBreakpoint();
   const sc = useScreen();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -171,8 +174,9 @@ export default function DiarioScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <Pantalla
         meta="BIENESTAR · MENTE"
-        title="Diario"
-        sub="¿Qué te dejó el día? Es privado y solo tuyo.">
+        title={'¿Qué te llevas\nde hoy?'}
+        sub="Es privado y solo tuyo."
+        viva={isDesktop ? <Renglones palabras={text.trim() ? text.trim().split(/\s+/).length : 0} /> : undefined}>
         <View style={styles.typeRow}>
           {ENTRY_TYPES.map((t) => (
             <EntryTypeChip key={t.id} t={t} active={type === t.id} onPress={() => setType(t.id)} />

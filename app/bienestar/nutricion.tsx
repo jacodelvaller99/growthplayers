@@ -1,3 +1,4 @@
+import { Plato } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useState } from 'react';
 import {
@@ -260,6 +261,7 @@ export default function NutricionScreen() {
         meta="BIENESTAR · CUERPO"
         title="Nutrición"
         sub="Cuéntanos cómo comes y guarda el plan de tu nutricionista."
+        viva={<Plato servido={!!savedProfile || !!savedPlanUrl} />}
         hero={savedPlanUrl ? (
           <TarjetaOro
             meta="TU PLAN"

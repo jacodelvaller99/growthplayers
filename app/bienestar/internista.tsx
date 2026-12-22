@@ -7,6 +7,7 @@
  * Patrón clonado de app/(tabs)/mentor.tsx + app/admin/copilot.tsx, con el system
  * prompt y las salvaguardas específicas del internista (lib/internist.ts).
  */
+import { Rango } from '@/components/viva';
 import { AiConsentGate } from '@/components/AiConsentGate';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
@@ -194,7 +195,7 @@ function InternistaScreenInner() {
 
   if (!consent) {
     return (
-      <Pantalla meta="INTERNISTA" title="Antes de empezar." sub="Asistente con IA · no es un médico.">
+      <Pantalla meta="INTERNISTA" title="Antes de empezar." sub="Asistente con IA · no es un médico." viva={<Rango />}>
         <View style={s.consentBlock}>
           <Text style={s.consentBody}>
             Es una inteligencia artificial que te enseña. Te explica qué significan los

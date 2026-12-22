@@ -8,6 +8,7 @@
  *  2 — Ejecución   (3 modalidades a elegir)
  *  3 — Integración (respiración de cierre + reflexión)
  */
+import { Anillo, OndasVoz } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
@@ -23,8 +24,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BotonOro, Fila, Pantalla } from '@/components/pantalla';
 import { HeroPanel } from '@/components/focus-deck';
-import { GoldDivider, useScreen } from '@/components/polaris';
+import { useScreen } from '@/components/polaris';
 import SafetyWarning from '@/components/SafetyWarning';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { usePracticeClock } from '@/hooks/use-practice-clock';
@@ -85,67 +87,6 @@ function fmt(s: number): string {
   const sec = s % 60;
   return `${m}:${sec.toString().padStart(2, '0')}`;
 }
-
-// ─── Circular countdown ring (web SVG + native ring) ──────────────────────────
-function CountdownRing({
-  progress,
-  label,
-  size = 188,
-  stroke = 8,
-}: {
-  progress: number;
-  label: string;
-  size?: number;
-  stroke?: number;
-}) {
-  const r = (size - stroke) / 2;
-  const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - Math.max(0, Math.min(1, progress)));
-
-  return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      {Platform.OS === 'web' ? (
-        // @ts-ignore web SVG
-        <svg width={size} height={size} style={{ position: 'absolute', transform: 'rotate(-90deg)' }}>
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={palette.charcoal} strokeWidth={stroke} />
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            fill="none"
-            stroke={palette.gold}
-            strokeWidth={stroke}
-            strokeDasharray={circ}
-            strokeDashoffset={offset}
-            strokeLinecap="round"
-          />
-        </svg>
-      ) : (
-        <View
-          style={{
-            position: 'absolute',
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            borderWidth: stroke,
-            borderColor: palette.charcoal,
-          }}
-        />
-      )}
-      <Text style={ringStyles.value}>{label}</Text>
-    </View>
-  );
-}
-
-const ringStyles = StyleSheet.create({
-  value: {
-    ...typography.numeric,
-    color: palette.goldText,
-    fontSize: 36,
-    fontWeight: '800',
-    letterSpacing: -1,
-  },
-});
 
 // ─── Progress steps (4 segments across the 4 phases) ──────────────────────────
 function PhaseSteps({ phase }: { phase: Phase }) {
@@ -257,45 +198,25 @@ export default function GritoScreen() {
   // ── Phase 0: Preparación ────────────────────────────────────────────────────
   if (phase === 0) {
     return (
-      <ScrollView style={sc.root} contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false}>
-        {Header}
-        <PhaseSteps phase={phase} />
-
-        <HeroPanel>
-          <Text style={styles.heroEyebrow}>VACÍA EL SISTEMA.</Text>
-          <Text style={styles.heroBody}>
-            La voz mueve lo que la mente no suelta. Tres minutos para descargar lo que llevas comprimido.
-          </Text>
-        </HeroPanel>
-
-        <GoldDivider label="ANTES DE COMENZAR" />
-        <View style={styles.prepList}>
-          {[
-            { icon: 'lock' as const,       t: 'Privacidad',      d: 'Asegura un espacio donde nadie te interrumpa.' },
-            { icon: 'king-bed' as const,   t: 'Almohada',        d: 'Ten una almohada cerca para amortiguar el sonido.' },
-            { icon: 'volume-off' as const, t: 'Silencio externo', d: 'Silencia notificaciones y baja estímulos.' },
-          ].map((x) => (
-            <View key={x.t} style={styles.prepCard}>
-              <MaterialIcons name={x.icon} size={22} color={palette.goldText} />
-              <View style={styles.prepText}>
-                <Text style={styles.prepTitle}>{x.t}</Text>
-                <Text style={styles.prepDesc}>{x.d}</Text>
-              </View>
-            </View>
-          ))}
+      <Pantalla
+        meta="BIENESTAR · SOLTAR"
+        metaRight="3 MIN"
+        title={'Grito de\nliberación'}
+        sub="La voz mueve lo que la mente no suelta. Tres minutos para descargar lo que llevas encima."
+        viva={<OndasVoz fuerza={1} />}
+        hero={<BotonOro label="COMENZAR" onPress={startActivation} />}>
+        {/* La advertencia va antes que nada: se lee antes de empezar. */}
+        <View style={styles.aviso}>
+          <SafetyWarning
+            tone="danger"
+            body="Practica en un espacio seguro y privado. Puede liberar emociones intensas. No sustituye atención psicológica. Si atraviesas una crisis, busca ayuda profesional."
+          />
         </View>
-
-        <SafetyWarning
-          tone="danger"
-          body="Practica en un espacio seguro y privado. Puede liberar emociones intensas. No sustituye atención psicológica. Si atraviesas una crisis, busca ayuda profesional."
-        />
-
-        <Pressable style={styles.primaryBtn} onPress={startActivation} accessibilityRole="button" accessibilityLabel="Comenzar">
-          <MaterialIcons name="campaign" size={20} color={palette.ink} />
-          <Text style={styles.primaryBtnText}>COMENZAR</Text>
-        </Pressable>
+        <Fila label="PRIVACIDAD" value="Donde nadie te interrumpa" />
+        <Fila label="ALMOHADA" value="Cerca, para amortiguar el sonido" />
+        <Fila label="SILENCIO" value="Notificaciones apagadas" last />
         <Fuentes topics={['estres']} />
-      </ScrollView>
+      </Pantalla>
     );
   }
 
@@ -310,7 +231,8 @@ export default function GritoScreen() {
         <View style={styles.centerBlock}>
           <Text style={styles.phaseEyebrow}>FASE 1 · ACTIVACIÓN CORPORAL</Text>
           <Animated.View style={{ transform: [{ scale: pulseAnim }], marginTop: spacing.lg }}>
-            <CountdownRing progress={progress} label={fmt(activationSecs)} />
+            <Anillo p={progress} lado={200} grosor={8} />
+            <View style={styles.cuenta}><Text style={styles.cuentaTexto} accessibilityRole="timer">{fmt(activationSecs)}</Text></View>
           </Animated.View>
           <Text style={styles.centerCopy}>
             Sacude todo el cuerpo. Brazos, piernas, mandíbula. Suelta la tensión física para abrir paso a la voz.
@@ -330,6 +252,7 @@ export default function GritoScreen() {
         {Header}
         <PhaseSteps phase={phase} />
 
+        <OndasVoz fuerza={modality ? 3 : 2} lado={160} />
         <Text style={styles.phaseEyebrow}>FASE 2 · EJECUCIÓN</Text>
 
         <View style={styles.modalityList}>
@@ -428,6 +351,8 @@ export default function GritoScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  cuenta: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  cuentaTexto: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 36, color: palette.ivory, fontVariant: ['tabular-nums'] },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -454,21 +379,7 @@ const styles = StyleSheet.create({
   heroEyebrow: { fontFamily: Fonts.display, color: palette.goldText, fontSize: 16, fontWeight: '800', letterSpacing: 1 },
   heroBody: { ...typography.body, color: palette.ivory, lineHeight: 22 },
 
-  // Prep list
-  prepList: { gap: spacing.md },
-  prepCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: palette.graphite,
-    borderWidth: 1,
-    borderColor: palette.line,
-    borderRadius: radii.md,
-    padding: spacing.md,
-  },
-  prepText: { flex: 1 },
-  prepTitle: { fontFamily: Fonts.display, color: palette.ivory, fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
-  prepDesc: { ...typography.caption, color: palette.ash, marginTop: 3 },
+  aviso: { marginBottom: spacing.xl },
 
   // Centered phases
   centerBlock: { alignItems: 'center', paddingTop: spacing.sm },
@@ -493,21 +404,16 @@ const styles = StyleSheet.create({
   skipBtnText: { fontFamily: Fonts.mono, color: palette.goldText, fontSize: 12, letterSpacing: 1 },
 
   // Modalities
-  modalityList: { gap: spacing.md, marginTop: spacing.lg, marginBottom: spacing.xl },
+  modalityList: { marginTop: spacing.lg, marginBottom: spacing.xl },
   modalityCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: palette.graphite,
-    borderWidth: 1,
-    borderColor: palette.line,
-    borderRadius: radii.md,
-    padding: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: palette.line,
+    paddingVertical: spacing.lg,
   },
-  modalityCardActive: {
-    borderColor: palette.lineGold,
-    backgroundColor: palette.goldLight,
-  },
+  modalityCardActive: { borderTopColor: palette.gold },
   modalityText: { flex: 1 },
   modalityLabel: { fontFamily: Fonts.display, color: palette.ivory, fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
   modalitySub: { ...typography.caption, color: palette.ash, marginTop: 4, lineHeight: 18 },

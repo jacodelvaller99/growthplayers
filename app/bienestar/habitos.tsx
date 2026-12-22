@@ -1,3 +1,5 @@
+import { SolHabitos } from '@/components/viva';
+import { localDateKey } from '@/lib/utils';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -92,7 +94,7 @@ export default function HabitosScreen() {
   const loadHabits = async () => {
     if (!userId) return;
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDateKey(new Date());
       // Pedimos también las columnas nuevas. db2.habits() es el cliente SIN TIPAR.
       const { data } = await db2.habits()
         .select(`id, name, category, streak, time_of_day, sequence_order, points, importance_text, video_url, guide_url, options, habit_logs(date)`)
@@ -149,7 +151,7 @@ export default function HabitosScreen() {
 
   const toggleToday = async (habit: Habit) => {
     if (!userId) return;
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDateKey(new Date());
     // Optimista: refleja el cambio de inmediato.
     setHabits((prev) => prev.map((h) =>
       h.id === habit.id
@@ -374,6 +376,7 @@ export default function HabitosScreen() {
       meta="BIENESTAR · CUERPO"
       title="Hábitos"
       sub={sub}
+      viva={<SolHabitos hechos={doneCount} total={habits.length} />}
       hero={hero}>
       {banner && (
         <Text

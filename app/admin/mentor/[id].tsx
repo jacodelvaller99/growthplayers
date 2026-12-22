@@ -14,6 +14,7 @@ import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { useAdminRole } from '@/hooks/use-admin-role';
 import { parseAIList, PLAN_PROMPT_TAIL } from '@/hooks/use-mentorship';
 import { TOTAL_WEEKS } from '@/data/mentorship';
+import { localDateKey } from '@/lib/utils';
 import { logSilentError } from '@/lib/observability';
 import { deskClientId, deskWeek, splitWeekSessions } from '@/lib/mentorDeskLogic';
 import { mergeAutoPlan } from '@/lib/mentorDeskLogic';
@@ -86,7 +87,7 @@ function mergeDeskSession(prev: AdminMentorshipSession[], week: number, text: st
   const cid = deskClientId(week);
   const idx = prev.findIndex((s) => s.client_id === cid);
   if (idx === -1) {
-    return [{ id, week, session_date: new Date().toISOString().split('T')[0], notes: text, action_plan: [], created_at: new Date().toISOString(), client_id: cid }, ...prev];
+    return [{ id, week, session_date: localDateKey(new Date()), notes: text, action_plan: [], created_at: new Date().toISOString(), client_id: cid }, ...prev];
   }
   const next = [...prev];
   next[idx] = { ...next[idx], notes: text, id };

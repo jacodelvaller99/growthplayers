@@ -1,9 +1,38 @@
 // ─── Pure helpers — extracted for testability ────────────────────────────────
 
+/**
+ * EL DÍA ES EL DÍA LOCAL DE LA PERSONA — una sola regla para toda la app.
+ *
+ * Antes se guardaba la fecha UTC y se comparaba con la local: en Colombia, un
+ * check-in después de las 7 p. m. quedaba con fecha de mañana. Hoy lo volvía a
+ * pedir y al día siguiente ya aparecía hecho.
+ */
+export function localDateKey(d: Date): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Fecha guardada → 'YYYY-MM-DD'. Conviven dos formatos: el DATE plano de
+ * Supabase (ya es un día, no se convierte) y el instante ISO que escribe el
+ * cliente (se lleva a la hora local).
+ */
+export function dayKeyOf(iso: string): string {
+  // Estado viejo sin fecha: sin día (NaN aguas abajo), nunca un crash.
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}($|T00:00:00(\.0+)?Z$)/.test(iso)) return iso.slice(0, 10);
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : localDateKey(d);
+}
+
+/** Número de día corrido: restar dos da días de calendario, sin cambios de horario. */
+export const dayNumberOf = (iso: string): number => Date.parse(dayKeyOf(iso)) / 86_400_000;
+
 /** Raw day counter (1-based, uncapped). Used internally and for other calculations. */
 export function diffDays(fromIso: string): number {
-  const ms = new Date().getTime() - new Date(fromIso).getTime();
-  return Math.max(1, Math.floor(ms / 86400000) + 1);
+  return Math.max(1, dayNumberOf(localDateKey(new Date())) - dayNumberOf(fromIso) + 1);
 }
 
 /**
@@ -29,27 +58,19 @@ export function calcProtocolDay(fromIso: string): number {
  * con icono de llama. Este producto confronta al usuario con sus datos; si el
  * dato miente, no hay confrontación posible.
  *
- * CLAVE DE DÍA = los 10 primeros chars, en UTC. `state.checkIns` mezcla dos
- * formatos — el ISO completo que escribe el cliente (`now.toISOString()`) y el
- * DATE plano de Supabase (`todayDateStr()`, también derivado de `toISOString`)
- * — y AMBOS son claves UTC. Recorrer en hora local desalinearía el cursor de
- * los datos: un check-in de las 20:00 en Bogotá (UTC-5) se guarda ya con la
- * fecha UTC del día siguiente, y la racha lo daría por no hecho.
- *
- * El paso son 24 h exactas sobre el timestamp (no `setDate`), para que un
- * cambio de horario de verano no salte ni repita un día UTC.
+ * CLAVE DE DÍA = `dayKeyOf`: el día local de la persona.
  *
  * `today` es parámetro (default `new Date()`) para poder testear sin fake timers.
  */
 export function computeStreak(checkIns: { date: string }[], today: Date = new Date()): number {
   if (!checkIns?.length) return 0;
-  const days = new Set(checkIns.map((c) => c.date.slice(0, 10)));
+  const days = new Set(checkIns.map((c) => dayNumberOf(c.date)));
   let streak = 0;
-  let cursor = today.getTime();
+  let cursor = dayNumberOf(localDateKey(today));
   // Termina en el primer día sin check-in; el Set es finito, no hay bucle infinito.
-  while (days.has(new Date(cursor).toISOString().slice(0, 10))) {
+  while (days.has(cursor)) {
     streak++;
-    cursor -= 86_400_000;
+    cursor--;
   }
   return streak;
 }
@@ -153,11 +174,8 @@ export interface SovereignDelta {
 
 const DAY_MS_SOVEREIGN = 86_400_000;
 
-/** ms del inicio del día UTC de un ISO (para agrupar por día calendario). */
-function dayStartMs(iso: string): number {
-  const t = new Date(iso).getTime();
-  return Math.floor(t / DAY_MS_SOVEREIGN) * DAY_MS_SOVEREIGN;
-}
+/** ms del inicio del día de un ISO (para agrupar por día calendario). */
+const dayStartMs = (iso: string): number => dayNumberOf(iso) * DAY_MS_SOVEREIGN;
 
 /** Promedio de un campo numérico sobre un set de check-ins (0 si vacío). */
 function avgField(rows: SovereignCheckIn[], pick: (c: SovereignCheckIn) => number): number {

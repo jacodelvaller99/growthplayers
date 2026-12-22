@@ -1,3 +1,4 @@
+import { Luna } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
@@ -100,6 +101,7 @@ export default function SuenoScreen() {
       meta="BIENESTAR · CALMA"
       title="Sueño"
       sub={sub}
+      viva={<Luna sueno={todayCheckIn?.sleep ?? null} />}
       hero={
         <TarjetaOro
           meta="PARA ESTA NOCHE"

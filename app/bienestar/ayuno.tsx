@@ -1,3 +1,4 @@
+import { Anillo } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -223,6 +224,7 @@ export default function AyunoScreen() {
         meta="BIENESTAR · SALUD"
         title="Ayuno"
         sub={isActive ? currentStage.info : 'Elige cuánto y empieza. Agua, café solo y té sin azúcar están permitidos.'}
+        viva={<Anillo p={isActive ? progress : 0} />}
         hero={hero}>
         {!isActive && (
           <View accessibilityRole="radiogroup">

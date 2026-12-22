@@ -10,6 +10,9 @@ import { Platform } from 'react-native';
 // Fuerza web para saltar el path nativo de expo-haptics (antes del require de la pantalla).
 (Platform as { OS: string }).OS = 'web';
 
+// Platform 'web': sin esto reanimated toca el DOM al importarse.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 jest.mock('expo-haptics', () => ({
   notificationAsync: jest.fn(),

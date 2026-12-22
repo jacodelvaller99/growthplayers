@@ -7,16 +7,15 @@
  * cada bloque. Los colores salen de `palette` (cambian solos en claro/oscuro).
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import type { ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useSegments } from 'expo-router';
 
+import { Aparece } from '@/components/Aparece';
 import { PolarisLogo } from '@/components/PolarisLogo';
 import { Fonts, palette, spacing } from '@/constants/theme';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 type PantallaProps = {
   meta: string;
@@ -25,6 +24,8 @@ type PantallaProps = {
   sub?: string;
   /** La acción principal. En escritorio va a la derecha del titular. */
   hero?: ReactNode;
+  /** La cosa viva de la pantalla (components/viva). En el computador, a la derecha. */
+  viva?: ReactNode;
   children?: ReactNode;
   /** Algo pequeño bajo todo (p.ej. el interruptor del staff). */
   footer?: ReactNode;
@@ -43,13 +44,15 @@ const useRouterSeguro: () => ReturnType<typeof useRouter> | null =
 const useSegmentsSeguro: () => string[] =
   typeof useSegments === 'function' ? (useSegments as () => string[]) : () => [];
 
+/** Dentro de media columna, la tarjeta usa los tamaños del teléfono. */
+const EnColumna = createContext(false);
+
 /** Alto del botón flotante de Norman (48) + su margen (16) + aire (32). */
 const FAB_CLEARANCE = 96;
 
-export function Pantalla({ meta, metaRight, title, sub, hero, children, footer, onBack, cifra }: PantallaProps) {
+export function Pantalla({ meta, metaRight, title, sub, hero, viva, children, footer, onBack, cifra }: PantallaProps) {
   const insets = useSafeAreaInsets();
   const { isDesktop } = useBreakpoint();
-  const reduced = useReducedMotion();
   const router = useRouterSeguro();
   const segments = useSegmentsSeguro() as string[];
   const esPestana = segments[0] === '(tabs)' && ['comando', 'mentor', 'progreso', 'yo'].includes(segments[1] ?? '');
@@ -65,13 +68,14 @@ export function Pantalla({ meta, metaRight, title, sub, hero, children, footer, 
   // enormes. GrandisExtended es ancha: una palabra larga baja un escalón para
   // no partirse (Suplementos, Respiración).
   const longest = Math.max(...title.split(/\s+/).map((w) => w.length));
-  const size = isDesktop ? (longest > 12 ? 64 : 88) : (longest > 8 ? 38 : 48);
+  const dos = isDesktop && !!viva;
+  const size = dos ? (longest > 9 ? 52 : 72) : isDesktop ? (longest > 12 ? 64 : 88) : (longest > 10 ? 34 : longest > 8 ? 38 : 48);
 
   const head = (
-    <View style={isDesktop ? s.headDeskFull : undefined}>
+    <View style={isDesktop && !dos ? s.headDeskFull : undefined}>
       {cifra ? (
         <View style={s.cifraRow} accessible accessibilityRole="header" accessibilityLabel={title.split('\n').join(' ')}>
-          <Text style={[s.cifra, isDesktop && s.cifraDesk]}>{cifra.n}</Text>
+          <Text style={[s.cifra, isDesktop && s.cifraDesk, dos && s.cifraDos]}>{cifra.n}</Text>
           <Text style={[s.cifraLabel, isDesktop && s.cifraLabelDesk]}>{cifra.label}</Text>
         </View>
       ) : (
@@ -93,7 +97,7 @@ export function Pantalla({ meta, metaRight, title, sub, hero, children, footer, 
           : { paddingTop: insets.top + 24, paddingBottom: insets.bottom + FAB_CLEARANCE },
       ]}
       showsVerticalScrollIndicator={false}>
-      <Animated.View entering={reduced ? undefined : FadeIn.duration(240)} style={s.inner}>
+      <Aparece style={s.inner}>
         {!!back && (
           <Pressable
             onPress={back}
@@ -109,7 +113,15 @@ export function Pantalla({ meta, metaRight, title, sub, hero, children, footer, 
           {!!metaRight && <Text style={s.meta}>{metaRight}</Text>}
         </View>
 
-        {isDesktop ? (
+        {dos ? (
+          <View style={s.dos}>
+            <View style={s.dosTexto}>
+              {head}
+              {!!hero && <EnColumna.Provider value><View style={s.heroMob}>{hero}</View></EnColumna.Provider>}
+            </View>
+            <View style={s.dosViva}>{viva}</View>
+          </View>
+        ) : isDesktop ? (
           <>
             {head}
             {/* Como la banda amarilla de la landing: a todo el ancho. */}
@@ -118,13 +130,14 @@ export function Pantalla({ meta, metaRight, title, sub, hero, children, footer, 
         ) : (
           <>
             {head}
+            {!!viva && <View style={s.viva}>{viva}</View>}
             {!!hero && <View style={s.heroMob}>{hero}</View>}
           </>
         )}
 
-        {!!children && <View style={[s.rows, isDesktop && s.rowsDesk]}>{children}</View>}
+        {!!children && <View style={[s.rows, isDesktop && s.rowsDesk, dos && s.rowsDos]}>{children}</View>}
         {!!footer && <View style={s.footer}>{footer}</View>}
-      </Animated.View>
+      </Aparece>
     </ScrollView>
   );
 }
@@ -140,7 +153,8 @@ export function TarjetaOro({
   onPress: () => void;
   accessibilityLabel?: string;
 }) {
-  const { isDesktop } = useBreakpoint();
+  const enColumna = useContext(EnColumna);
+  const isDesktop = useBreakpoint().isDesktop && !enColumna;
   return (
     <Pressable
       onPress={onPress}
@@ -163,6 +177,46 @@ export function TarjetaOro({
         <PolarisLogo size={isDesktop ? 88 : 56} color={palette.ink} />
       </View>
     </Pressable>
+  );
+}
+
+/** La acción principal cuando la pantalla ya tiene su figura: un botón, no una tarjeta. */
+export function BotonOro({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        s.boton, (pressed || hovered) && s.oroPressed, disabled && s.botonOff,
+      ]}>
+      <Text style={s.botonTexto}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Lo que no se decide hoy, doblado en una fila. */
+export function Pliegue({ label, value, children, abierto: inicial = false, last }: {
+  label: string; value?: string; children: ReactNode; abierto?: boolean; last?: boolean;
+}) {
+  const [abierto, setAbierto] = useState(inicial);
+  return (
+    <View style={last && s.filaLast}>
+      <Pressable
+        onPress={() => setAbierto((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: abierto }}
+        accessibilityLabel={value ? `${label}: ${value}` : label}
+        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [s.fila, (pressed || hovered) && s.filaPressed]}>
+        <Text style={s.filaLabel}>{label}</Text>
+        <View style={s.filaRight}>
+          {!!value && <Text style={s.filaValue} numberOfLines={2}>{value}</Text>}
+          <MaterialIcons name={abierto ? 'expand-less' : 'expand-more'} size={20} color={palette.smoke} />
+        </View>
+      </Pressable>
+      {abierto && <View style={s.pliegue}>{children}</View>}
+    </View>
   );
 }
 
@@ -223,6 +277,16 @@ const s = StyleSheet.create({
   subDesk: { fontSize: 21, lineHeight: 32, maxWidth: 640 },
 
   headDeskFull: { flex: 1 },
+  dos: { flexDirection: 'row', alignItems: 'center', gap: 72 },
+  dosTexto: { flex: 1.15 },
+  dosViva: { flex: 1, alignItems: 'center', paddingTop: 24 },
+  viva: { marginTop: 28, alignItems: 'center' },
+  cifraDos: { fontSize: 144, lineHeight: 134 },
+  rowsDos: { marginTop: 56 },
+  boton: { minHeight: 56, borderRadius: 8, backgroundColor: palette.gold, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 12 },
+  botonOff: { opacity: 0.35 },
+  botonTexto: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 14, letterSpacing: 1, color: palette.ink, textAlign: 'center' },
+  pliegue: { paddingBottom: 24 },
   heroDesk: { marginTop: 56 },
   heroMob: { marginTop: 32 },
 

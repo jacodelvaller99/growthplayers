@@ -12,6 +12,7 @@
  * visual anterior (tarjetas con borde, chips, Space Mono) y la ruta de 12
  * semanas duplicada de Programa, que ahora es una fila plegada.
  */
+import { Anillos } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -221,6 +222,9 @@ export default function MentoriaScreen() {
         // el titular; el foco de la semana, la frase de abajo.
         title={`Semana ${weekNum}\nde ${TOTAL_WEEKS}.`}
         sub={week.focus}
+        viva={busy || writing ? undefined : (
+          <Anillos partes={Array.from({ length: TOTAL_WEEKS }, (_, i) => (completedWeeks.has(i + 1) ? 1 : 0))} />
+        )}
         hero={busy || writing ? undefined : (
           <TarjetaOro
             meta="PASO 1 · TU SESIÓN"

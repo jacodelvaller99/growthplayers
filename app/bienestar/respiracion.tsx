@@ -1,3 +1,6 @@
+import { useDecorStarColor } from '@/components/auth/AccessFrame';
+import { PolarisLogo } from '@/components/PolarisLogo';
+import { EstrellaRespira } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -66,7 +69,7 @@ function AntesDeEmpezar({ children }: { children: ReactNode }) {
   );
 }
 
-const ORB = 220;
+const ORB = 180;
 
 type Mode = 'idle' | 'running' | 'paused' | 'done';
 
@@ -74,6 +77,7 @@ type Mode = 'idle' | 'running' | 'paused' | 'done';
 
 export default function RespiracionScreen() {
   const insets = useSafeAreaInsets();
+  const starColor = useDecorStarColor();
   const { saveWellnessSession } = useLifeFlow();
   const {
     startSession: storeStart,
@@ -190,7 +194,9 @@ export default function RespiracionScreen() {
         </View>
 
         <View style={s.stage}>
-          <Animated.View style={[s.orb, { transform: [{ scale: scaleAnim }] }]} />
+          <Animated.View style={[s.orb, { transform: [{ scale: scaleAnim }] }]}>
+            <PolarisLogo size={ORB} color={starColor} />
+          </Animated.View>
           <View style={s.orbText} pointerEvents="none">
             <Text style={s.orbPhase}>{currentPhase.label}</Text>
             <Text style={s.orbCount} accessibilityLiveRegion="polite">{phaseLeft}</Text>
@@ -236,6 +242,7 @@ export default function RespiracionScreen() {
       meta="BIENESTAR · CALMA"
       title="Respiración"
       sub="Baja el ritmo en pocos minutos. Elige para qué."
+      viva={<EstrellaRespira />}
       hero={
         <TarjetaOro
           meta="PARA AHORA"
@@ -277,12 +284,13 @@ const s = StyleSheet.create({
   backSpacer: { width: 44, height: 44 },
   playerMeta: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 11, letterSpacing: 1, color: palette.smoke },
 
-  stage: { flex: 1, minHeight: ORB * 1.5, width: '100%', alignItems: 'center', justifyContent: 'center' },
+  stage: { flex: 1, minHeight: ORB * 1.5 + 90, width: '100%', alignItems: 'center', justifyContent: 'center' },
   // Círculo plano: borde visible en ambos temas, sin halo ni relleno teñido.
   orb: { width: ORB, height: ORB, borderRadius: ORB / 2, borderWidth: 2, borderColor: palette.lineHard },
-  orbText: { position: 'absolute', alignItems: 'center' },
+  // Debajo de la estrella, no encima: blanco sobre amarillo no se lee. El margen es lo que crece al inhalar.
+  orbText: { marginTop: ORB * 0.25 + spacing.md, alignItems: 'center' },
   orbPhase: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 14, letterSpacing: 2, color: palette.ivory },
-  orbCount: { fontFamily: Fonts.displayRegular, fontWeight: '400', fontSize: 72, lineHeight: 80, color: palette.ivory },
+  orbCount: { fontFamily: Fonts.displayRegular, fontWeight: '400', fontSize: 56, lineHeight: 64, color: palette.ivory },
 
   pattern: { fontFamily: Fonts.sans, fontSize: 15, lineHeight: 22, color: palette.ash, textAlign: 'center' },
   cycles: { marginTop: spacing.sm, fontFamily: Fonts.sans, fontSize: 15, color: palette.smoke, textAlign: 'center' },

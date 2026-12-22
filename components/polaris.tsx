@@ -34,6 +34,7 @@ import { AnimatedNumber } from './AnimatedNumber';
 import { Canvas, LinearGradient, Path, Skia, usePathInterpolation, vec } from '@shopify/react-native-skia';
 
 import { CHROME_MAX_SCALE, Colors, Fonts, palette, radii, spacing, surfaces, typography } from '@/constants/theme';
+import { Aparece } from '@/components/Aparece';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { parseMarkdownLite } from '@/lib/markdownLite';
 import { calcSovereignTier, type SovereignDelta } from '@/lib/utils';
@@ -366,7 +367,7 @@ export function MetricCard({
     </>
   );
   return (
-    <Animated.View
+    <Aparece
       style={[styles.card, styles.metricCard, style]}
       entering={FadeInDown.delay(entryDelay).springify().damping(20).stiffness(180)}
     >
@@ -381,7 +382,7 @@ export function MetricCard({
       ) : (
         body
       )}
-    </Animated.View>
+    </Aparece>
   );
 }
 
@@ -969,9 +970,9 @@ export const ChatBubble = memo(function ChatBubble({
   // Mismo entering que MetricCard — corte seco en burbujas nuevas, resuelto
   // con la misma firma de entrada de la casa (no una nueva).
   return (
-    <Animated.View style={bubbleStyle} entering={FadeInDown.springify().damping(20).stiffness(180)}>
+    <Aparece style={bubbleStyle} entering={FadeInDown.springify().damping(20).stiffness(180)}>
       {content}
-    </Animated.View>
+    </Aparece>
   );
 });
 
