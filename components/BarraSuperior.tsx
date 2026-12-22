@@ -4,7 +4,7 @@
  * en Apariencia y la cuenta vive en Yo.
  */
 import { usePathname, useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type PressableStateCallbackType } from 'react-native';
 
 import { useDecorStarColor } from '@/components/auth/AccessFrame';
 import { Buscador } from '@/components/Buscador';
@@ -43,7 +43,7 @@ export function BarraSuperior() {
               accessibilityRole="link"
               accessibilityLabel={it.label}
               aria-current={on ? 'page' : undefined}
-              style={({ hovered }: { hovered?: boolean }) => [s.item, on && s.itemOn, !on && hovered && s.itemHover]}>
+              style={({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => [s.item, on && s.itemOn, !on && hovered && s.itemHover]}>
               <Text style={[s.texto, on && s.textoOn]}>{it.label}</Text>
             </Pressable>
           );
