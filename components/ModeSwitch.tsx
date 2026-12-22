@@ -12,11 +12,16 @@ import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewS
 import * as Haptics from 'expo-haptics';
 
 import { Fonts, palette } from '@/constants/theme';
+import { useAdminRole } from '@/hooks/use-admin-role';
 import { useStaffRole } from '@/hooks/useIsAdmin';
 
 export function ModeSwitch({ current, style }: { current: 'client' | 'staff'; style?: StyleProp<ViewStyle> }) {
   const router = useRouter();
-  const { isAdmin, isMentor } = useStaffRole();
+  const staff = useStaffRole();
+  // Dentro de /admin el portero ya confirmó el rol: ahí nunca se esconde.
+  const gateRole = useAdminRole();
+  const isAdmin = gateRole ? gateRole === 'admin' : staff.isAdmin;
+  const isMentor = gateRole ? gateRole === 'mentor' : staff.isMentor;
   if (!isAdmin && !isMentor) return null;
 
   const staffLabel = isAdmin ? 'ADMIN' : 'MENTOR';

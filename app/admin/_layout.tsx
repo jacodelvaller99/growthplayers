@@ -126,7 +126,15 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         <MaterialIcons name="dashboard-customize" size={20} color={palette.goldText} />
         {!collapsed && <Text style={s.sidebarTitle}>POLARIS · EQUIPO</Text>}
       </Pressable>
-      {!collapsed && <View style={s.sidebarSwitch}><ModeSwitch current="staff" /></View>}
+      {collapsed ? (
+        <Pressable
+          style={s.navItem}
+          onPress={() => router.replace('/(tabs)/comando' as never)}
+          accessibilityRole="button"
+          accessibilityLabel="Pasar a modo cliente">
+          <MaterialIcons name="swap-horiz" size={20} color={palette.goldText} />
+        </Pressable>
+      ) : <View style={s.sidebarSwitch}><ModeSwitch current="staff" /></View>}
 
       <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
         {NAV_SECTIONS.map((sec) => {

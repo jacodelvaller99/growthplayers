@@ -399,8 +399,10 @@ export default function DashboardScreen() {
           onPress={() => router.push(turno.route as never)}
         />
       }
-      // El interruptor CLIENTE/ADMIN vive arriba en Yo (teléfono) y en la barra lateral (escritorio).
       >
+      {/* Staff en teléfono: Hoy es donde se aterriza, así que el cambio de modo
+          va también aquí (en escritorio está en la barra lateral). */}
+      {!isDesktop && <ModeSwitch current="client" style={mob.modeSwitchTop} />}
       <MilestoneToast milestone={milestone} />
       {!!anomalyLine && (
         <Fila label="NORMAN NOTÓ" value={anomalyLine} tone="warn" onPress={() => router.push('/(tabs)/mentor' as never)} />

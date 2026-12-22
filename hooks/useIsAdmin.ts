@@ -19,6 +19,11 @@
  *    un staff confirmado.
  *  - Cache por `userId` a nivel de módulo: los remounts no parpadean a `false`
  *    mientras la query vuela.
+ *  - Último rol confirmado guardado en el dispositivo: al abrir la app sin red
+ *    el botón ya está.
+ *  - "Sin fila" NO es "no eres staff": con la sesión a medio restaurar RLS
+ *    devuelve null sin error. Se trata como fallo y se reintenta; antes se
+ *    cacheaba como `false` y el botón desaparecía hasta reiniciar la app.
  *
  * Es solo UX: la autorización real la imponen RLS (servidor) + el guard de
  * `app/admin/_layout.tsx`. Mostrar el botón nunca concede acceso por sí mismo.
@@ -28,6 +33,7 @@ import { useEffect, useState } from 'react';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { intel } from '@/lib/supabase';
 import { logSilentError } from '@/lib/observability';
+import { readLocalSync, writeLocal } from '@/storage/local';
 
 export interface StaffRole {
   isAdmin: boolean;
@@ -35,12 +41,17 @@ export interface StaffRole {
 }
 
 const NO_ROLE: StaffRole = { isAdmin: false, isMentor: false };
+const RETRY_MS = [1500, 4000, 10000, 30000];
 const staffCache = new Map<string, StaffRole>();
+
+function knownRole(userId: string): StaffRole {
+  return staffCache.get(userId) ?? readLocalSync<StaffRole>(`staff-role-${userId}`) ?? NO_ROLE;
+}
 
 export function useStaffRole(): StaffRole {
   const { userId } = useLifeFlow();
   const [role, setRole] = useState<StaffRole>(
-    () => (userId ? staffCache.get(userId) ?? NO_ROLE : NO_ROLE),
+    () => (userId ? knownRole(userId) : NO_ROLE),
   );
 
   useEffect(() => {
@@ -48,34 +59,40 @@ export function useStaffRole(): StaffRole {
       setRole(NO_ROLE);
       return;
     }
-    // Siembra inmediata desde cache (evita parpadeo en remount).
-    const cached = staffCache.get(userId);
-    if (cached !== undefined) setRole(cached);
+    // Siembra inmediata con lo último confirmado (evita parpadeo en remount).
+    setRole(knownRole(userId));
 
     let cancelled = false;
-    intel.profiles()
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const retry = (attempt: number, why: unknown) => {
+      if (cancelled) return;
+      logSilentError('useStaffRole', why);
+      if (attempt < RETRY_MS.length) timer = setTimeout(() => load(attempt + 1), RETRY_MS[attempt]);
+    };
+    const load = (attempt: number) => intel.profiles()
       .select('is_admin, is_mentor')
       .eq('id', userId)
       .maybeSingle()
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .then(({ data, error }: { data: any; error: any }) => {
         if (cancelled) return;
-        if (error) {
-          // Conserva el valor previo (cache/estado). No degradar a false por un
-          // fallo transitorio — esa era justo la causa del botón intermitente.
-          logSilentError('useStaffRole', error);
+        // Conserva el valor previo y reintenta: solo una fila real cambia el rol.
+        if (error || !data) {
+          retry(attempt, error ?? new Error('perfil sin fila'));
           return;
         }
         const next: StaffRole = {
-          isAdmin: data?.is_admin === true,
-          isMentor: data?.is_mentor === true,
+          isAdmin: data.is_admin === true,
+          isMentor: data.is_mentor === true,
         };
         staffCache.set(userId, next);
+        void writeLocal(`staff-role-${userId}`, next).catch(() => {});
         setRole(next);
-      });
+      }, (e: unknown) => retry(attempt, e));
+    void load(0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [userId]);
 
