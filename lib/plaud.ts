@@ -7,6 +7,7 @@
  */
 import { supabase } from '@/lib/supabase';
 import { logSilentError } from '@/lib/observability';
+import type { Borrador } from '@/lib/plaudLogic';
 
 const supa: any = supabase;
 
@@ -18,7 +19,7 @@ export interface PlaudImportRow {
   duration_sec: number | null;
   plaud_summary: string | null;
   matched_user_id: string | null;
-  status: 'pending_review' | 'processing' | 'imported' | 'ignored' | 'error';
+  status: 'pending_review' | 'processing' | 'ready' | 'imported' | 'ignored' | 'error';
   error: string | null;
   session_id: string | null;
   created_at: string;
@@ -27,12 +28,17 @@ export interface PlaudImportRow {
   kind: string | null;
   /** Nombre que se oyó en la grabación, para sugerir de quién es. */
   client_label: string | null;
+  /** Quién dio la sesión (Google Meet). En Plaud no se sabe: null. */
+  mentor_id: string | null;
+  /** Lo que propone la IA; vive aquí hasta que el mentor lo aprueba. */
+  draft: Borrador | null;
 }
 
 export interface PlaudSyncResult {
   ok: boolean;
   fetched?: number;
-  imported?: number;
+  ready?: number;
+  session_id?: string;
   queued?: number;
   error?: string;
 }
@@ -57,7 +63,7 @@ export async function fetchPlaudImports(limit = 40): Promise<PlaudImportRow[]> {
     const { data, error } = await supa
       .from('plaud_imports')
       .select(
-        'id, plaud_file_id, recording_name, recorded_at, duration_sec, plaud_summary, matched_user_id, status, error, session_id, created_at, processed_at, kind, client_label',
+        'id, plaud_file_id, recording_name, recorded_at, duration_sec, plaud_summary, matched_user_id, status, error, session_id, created_at, processed_at, kind, client_label, mentor_id, draft',
       )
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -69,7 +75,7 @@ export async function fetchPlaudImports(limit = 40): Promise<PlaudImportRow[]> {
   }
 }
 
-/** Asigna un import de la cola a un cliente y lo procesa. */
+/** Dice de quién es: la IA deja el borrador listo para aprobar. */
 export async function assignPlaudImport(importId: string, userId: string): Promise<PlaudSyncResult> {
   try {
     const { data, error } = await supabase.functions.invoke('plaud-sync', {
@@ -81,6 +87,29 @@ export async function assignPlaudImport(importId: string, userId: string): Promi
     logSilentError('plaud.assign', e);
     return { ok: false, error: e instanceof Error ? e.message : 'Error de conexión' };
   }
+}
+
+/** El mentor aprueba: recién aquí la ficha llega al cliente y a Norman. */
+export async function approvePlaudImport(
+  importId: string, cambios: { summary: string; commitments: string[]; cumplidos: number[] },
+): Promise<PlaudSyncResult> {
+  try {
+    const { data, error } = await supabase.functions.invoke('plaud-sync', {
+      body: { action: 'approve', import_id: importId, ...cambios },
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, ...data };
+  } catch (e) {
+    logSilentError('plaud.approve', e);
+    return { ok: false, error: e instanceof Error ? e.message : 'Error de conexión' };
+  }
+}
+
+/** El enlace personal con el que la cuenta de Google de un mentor manda sus sesiones. */
+export async function fetchMeetLink(mentorId: string): Promise<{ token: string; last_seen_at: string | null } | null> {
+  const { data, error } = await supa.rpc('meet_link', { p_mentor: mentorId });
+  if (error) logSilentError('plaud.fetchMeetLink', error);
+  return data?.[0] ?? null;
 }
 
 /** Descarta un import (no era una sesión de cliente). */
@@ -114,3 +143,6 @@ export async function fetchTranscriptOfSession(sessionId: string): Promise<strin
     return null;
   }
 }
+
+/** Fichas que ya escribió la IA y esperan el sí del mentor. */
+export const porAprobarFicha = (rows: PlaudImportRow[]): PlaudImportRow[] => rows.filter((r) => r.status === 'ready' && r.kind !== 'sale');

@@ -22,6 +22,7 @@ const ITEMS: Item[] = [
   { titulo: 'Reportes de la comunidad', claves: 'bloquear publicación', ruta: '/admin/comunidad', quien: 'completo', aLaVista: true },
   { titulo: 'Claves', claves: 'conexiones ia correo', ruta: '/admin/claves', quien: 'admin', aLaVista: true },
   { titulo: 'Historial', claves: 'cambios auditoría', ruta: '/admin/auditoria', quien: 'completo', aLaVista: true },
+  { titulo: 'Conectar mis grabaciones', claves: 'google meet gemini sesiones agenda', ruta: '/admin/conectar', quien: 'todos', aLaVista: true },
   { titulo: 'Personalizar', claves: 'tema claro oscuro color fondo apariencia', ruta: '/perfil/apariencia', quien: 'todos', aLaVista: true },
   { titulo: 'La sesión del lunes', claves: 'guion mentalidad clase', ruta: '/admin/fabrica?u=lunes', quien: 'todos' },
   { titulo: 'Preguntas para una mentoría', claves: 'guion perfil fábrica', ruta: '/admin/fabrica?u=mentoria', quien: 'todos' },

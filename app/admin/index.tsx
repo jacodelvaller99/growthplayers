@@ -16,7 +16,7 @@ import {
 } from '@/lib/admin/queries';
 import { topicTrend } from '@/lib/memoryLogic';
 import { fetchExecutionDashboard } from '@/lib/mentorExecution';
-import { fetchPlaudImports, porUbicar } from '@/lib/plaud';
+import { fetchPlaudImports, porAprobarFicha, porUbicar } from '@/lib/plaud';
 
 // Lo que se dejó para después sigue así al volver a Hoy; se olvida al recargar.
 const saltadas = new Set<string>();
@@ -36,7 +36,7 @@ export default function HoyScreen() {
       fetchMentorBoard(),
       fetchExecutionDashboard().catch(() => []),
       completo ? fetchAllMemberships('active') : vacio,
-      completo ? fetchPlaudImports(200) : vacio,
+      fetchPlaudImports(200),
       completo ? countPendingReports() : Promise.resolve(0),
       completo ? fetchPeriodSummaries(30) : vacio,
     ]);
@@ -48,10 +48,17 @@ export default function HoyScreen() {
       new Map(ejecucion.map((r) => [r.user_id, { attention: r.attention, overdue: r.overdue, topReason: r.topReason }])),
     );
     const tema = topicTrend(resumenes, []).find((t) => t.count > 1 && TEMAS_LUNES.some((x) => x.nombre === t.topic));
-    const grabacion = porUbicar(grabaciones)[0];
+    // Primero las sesiones que dio uno mismo; las demás, solo con el panel completo.
+    const mias = grabaciones.filter((g) => g.mentor_id === userId);
+    const primera = (f: typeof porUbicar) => f(mias)[0] ?? (completo ? f(grabaciones)[0] : undefined);
+    const grabacion = primera(porUbicar);
+    const ficha = primera(porAprobarFicha);
     setDecisiones(decisionesDeHoy({
       clientes: clients,
       vencen: accesosPorVencer(membresias),
+      ficha: ficha && {
+        id: ficha.id, nombre: tablero.find((c) => c.user_id === ficha.matched_user_id)?.name ?? ficha.client_label,
+      },
       grabacion: grabacion && {
         id: grabacion.id, nombre: grabacion.recording_name, fecha: grabacion.recorded_at, segundos: grabacion.duration_sec,
       },

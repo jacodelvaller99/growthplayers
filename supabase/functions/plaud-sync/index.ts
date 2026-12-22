@@ -1,30 +1,23 @@
 /**
- * plaud-sync — importación automática de mentorías desde Plaud.
+ * plaud-sync — las grabaciones de los mentores se vuelven ficha del cliente.
  *
- * Flujo: el dueño graba la sesión en Plaud nombrándola con el nombre del
- * cliente ("Juan Pérez — sesión 3"). Cada hora (cron) o a demanda (admin):
- *   1. Lista grabaciones nuevas en Plaud (API oficial de la CLI @plaud-ai/cli,
- *      verificada contra su fuente: platform.plaud.ai/developer/api).
- *   2. Baja transcript (source_list, bloque 'transaction') + resumen nativo
- *      (note_list, 'auto_sum_note').
- *   3. Matchea el nombre contra user_progress.name (nombre completo,
- *      normalizado). Único match → procesa; 0 o 2+ → cola 'pending_review'
- *      en plaud_imports para asignación manual en admin. Nunca adivina.
- *   4. Procesar = el mismo pipeline que una sesión de mentoría manual
- *      (confirmDraft): resumen estructurado vía ai-proxy → mentorship_sessions
- *      (transcript = NULL: el crudo es solo-admin, queda en plaud_imports) →
- *      memory_summaries (source_type 'plaud', source_id = file id, dedupe por
- *      índice único) → síntesis del perfil de memoria.
+ * Entran por dos lados y siguen el mismo camino:
+ *   Google Meet  { action: 'meet' } desde la cuenta del mentor (lib/meetScript.ts).
+ *                El enlace dice quién dio la sesión; el correo de la cita, a quién.
+ *   Plaud        { batch: 'all' } / { action: 'sync' }: por nombre completo del cliente.
  *
- * Tokens: Plaud puede rotar el refresh_token en cada refresh → el token vivo
- * se persiste en plaud_tokens (RLS sin políticas = solo service role). El
- * secret PLAUD_REFRESH_TOKEN solo siembra la primera fila.
+ *   1. Se guarda el texto COMPLETO en plaud_imports.
+ *   2. Con cliente conocido, la IA escribe un borrador (plaud_imports.draft, 'ready').
+ *      Sin cliente, queda en 'pending_review' hasta que alguien diga de quién es.
+ *   3. El mentor lo aprueba → recién ahí se crean la sesión, el resumen y el
+ *      perfil que lee Norman. Antes de eso no sale de plaud_imports.
  *
- * POST body:
- *   { batch: 'all' }                      — cron (service role only)
- *   { action: 'sync' }                    — admin: batch a demanda
- *   { action: 'assign', import_id, user_id } — admin: asignar de la cola
- *   { action: 'ignore', import_id }       — admin: descartar de la cola
+ * Acciones con sesión iniciada (admin, o el mentor que dio la sesión):
+ *   { action: 'assign', import_id, user_id }  de quién es → deja el borrador listo
+ *   { action: 'approve', import_id, summary?, commitments?, cumplidos? }
+ *   { action: 'ignore', import_id }
+ *
+ * Tokens de Plaud: rotan; el vivo se guarda en plaud_tokens (solo service role).
  */
 
 // deno-lint-ignore-file no-explicit-any
@@ -231,7 +224,17 @@ const SUMMARY_INSTRUCTION =
   '===COMPROMISOS===\n- lo que el operador dijo que haría (verbo + plazo si lo hay)\n' +
   '===PREGUNTAS===\n- preguntas o asuntos sin resolver\n' +
   '===TONO===\n(una línea: estado emocional dominante)\n' +
-  '===FOCO===\n(una frase: el foco sugerido para la próxima vez)';
+  '===FOCO===\n(una frase: el foco sugerido para la próxima vez)\n' +
+  '===DELICADO===\n- etiqueta de 2 a 5 palabras, sin detalles, por cada asunto de salud, sexualidad o ' +
+  'intimidad, y por cada asunto privado de otra persona. Lo que pongas aquí NO lo cuentes en ningún otro bloque';
+
+// Lo que el cliente DIJO de sus acuerdos anteriores, para compararlo con lo que
+// marcó en la app. Solo números: el texto del acuerdo ya lo tenemos.
+const ACUERDOS_INSTRUCTION =
+  'Además devuelve estos dos bloques sobre los ACUERDOS ANTERIORES de la lista (solo sus números, uno por ' +
+  'línea; vacío si no se habló de ellos):\n' +
+  '===CUMPLIDOS===\n- número del acuerdo que el cliente dijo claramente que hizo\n' +
+  '===INCUMPLIDOS===\n- número del acuerdo que el cliente dijo claramente que NO hizo';
 
 const PROFILE_SYNTH_INSTRUCTION =
   'Actualiza el PERFIL del operador integrando el nuevo resumen con lo que ya sabíamos. ' +
@@ -261,20 +264,36 @@ function mergeStrings(existing: unknown, incoming: string[], cap: number): strin
   return merged;
 }
 
-// ─── Procesar un import asignado ─────────────────────────────────────────────
+// ─── Borrador: lo que la IA propone, sin tocar nada del cliente ──────────────
 
-async function processImport(imp: any, userId: string): Promise<void> {
-  await adminSupabase.from('plaud_imports')
-    .update({ status: 'processing', matched_user_id: userId })
-    .eq('id', imp.id);
+const MAX_TEXTO = 300_000; // ~4 h de conversación; cabe en el límite de ai-proxy
 
+async function draftImport(imp: any, userId: string): Promise<void> {
+  // Solo se escribe si nadie lo aprobó o descartó mientras la IA trabajaba.
+  const guardar = async (cambios: Record<string, unknown>) => {
+    const { error } = await adminSupabase.from('plaud_imports').update(cambios)
+      .eq('id', imp.id).in('status', ['pending_review', 'error', 'ready']);
+    if (error) throw new Error(`plaud_imports: ${error.message}`);
+  };
   try {
-    const transcript = String(imp.transcript ?? '').slice(0, 12000);
-    if (!transcript) throw new Error('import sin transcript');
+    const texto = String(imp.transcript || imp.plaud_summary || '').slice(0, MAX_TEXTO);
+    if (!texto) throw new Error('la grabación no tiene texto');
 
-    // 1. Resumen estructurado (misma instrucción que el pipeline manual).
-    const out = await aiComplete(`${SUMMARY_INSTRUCTION}\n\nINTERACCIÓN:\n${transcript}`);
-    if (!out) throw new Error('IA no disponible (ai-proxy sin proveedores)');
+    const { data: previas, error: prevErr } = await adminSupabase
+      .from('mentorship_sessions').select('id, action_plan').eq('user_id', userId)
+      .order('created_at', { ascending: false }).limit(3);
+    if (prevErr) throw new Error(`acuerdos anteriores: ${prevErr.message}`);
+    const anteriores = (previas ?? []).flatMap((s: any) =>
+      (Array.isArray(s.action_plan) ? s.action_plan : []).map((it: any, indice: number) => ({
+        sesion: s.id, indice, hizo: Boolean(it?.done),
+        texto: String(typeof it === 'string' ? it : it?.title ?? it?.task ?? it?.text ?? '').trim(),
+      }))).filter((a: any) => a.texto).slice(0, 20);
+    const lista = anteriores.length
+      ? `\n\n${ACUERDOS_INSTRUCTION}\n\nACUERDOS ANTERIORES:\n${anteriores.map((a: any, i: number) => `${i + 1}. ${a.texto}`).join('\n')}`
+      : '';
+
+    const out = await aiComplete(`${SUMMARY_INSTRUCTION}${lista}\n\nINTERACCIÓN:\n${texto}`);
+    if (!out) throw new Error('la IA no respondió');
 
     const summary = extractSection(out, 'RESUMEN').slice(0, 4000);
     const fixed = [...new Set(
@@ -282,114 +301,232 @@ async function processImport(imp: any, userId: string): Promise<void> {
         .map((c: string) => SESSION_TOPICS.find((t) => normalizeName(t) === normalizeName(c)))
         .filter(Boolean) as string[],
     )].slice(0, 3);
-    const keyTopics = [...fixed, ...splitList(extractSection(out, 'TEMAS')).filter((t: string) => !fixed.includes(t))];
     const commitments = splitList(extractSection(out, 'COMPROMISOS'));
-    const questions = splitList(extractSection(out, 'PREGUNTAS'));
-    const tone = extractSection(out, 'TONO').split('\n')[0]?.trim() ?? '';
-    const focus = extractSection(out, 'FOCO').trim();
-    if (!summary && commitments.length === 0) throw new Error('resumen IA vacío');
+    if (!summary && commitments.length === 0) throw new Error('resumen vacío');
 
-    // 2. Sesión de mentoría — transcript NULL a propósito: el crudo es
-    //    solo-admin y vive en plaud_imports; el cliente ve notes + action_plan.
-    const { data: session, error: sessErr } = await adminSupabase
-      .from('mentorship_sessions')
-      .insert({
-        user_id: userId,
-        session_date: (imp.recorded_at ?? imp.created_at ?? new Date().toISOString()).slice(0, 10),
-        transcript: null,
-        notes: summary,
-        action_plan: commitments.map((text: string) => ({ text, done: false })),
-      })
-      .select('id')
-      .single();
-    if (sessErr) throw new Error(`mentorship_sessions: ${sessErr.message}`);
+    const numeros = (label: string) => new Set(
+      splitList(extractSection(out, label)).map((l) => parseInt(l.replace(/\D*/, ''), 10)));
+    const si = numeros('CUMPLIDOS'), no = numeros('INCUMPLIDOS');
 
-    // 3. Resumen a la memoria (timeline cliente + admin). El índice único
-    //    (user_id, source_type, source_id) hace el insert idempotente.
-    const { error: sumErr } = await adminSupabase.from('memory_summaries').upsert(
-      {
-        user_id: userId,
-        source_type: 'plaud',
-        source_id: imp.plaud_file_id,
+    await guardar({
+      status: 'ready', matched_user_id: userId, error: null,
+      draft: {
         summary,
-        key_topics: keyTopics,
+        key_topics: [...fixed, ...splitList(extractSection(out, 'TEMAS')).filter((t: string) => !fixed.includes(t))],
         commitments,
-        unresolved_questions: questions,
-        emotional_tone: tone,
-        suggested_next_focus: focus,
+        questions: splitList(extractSection(out, 'PREGUNTAS')),
+        tone: extractSection(out, 'TONO').split('\n')[0]?.trim() ?? '',
+        focus: extractSection(out, 'FOCO').trim(),
+        delicado: splitList(extractSection(out, 'DELICADO')),
+        // Dijo que sí y que no a la vez = no se sabe: se omite.
+        anteriores: anteriores
+          .map((a: any, i: number) => ({ ...a, dijo: si.has(i + 1) }))
+          .filter((_: any, i: number) => si.has(i + 1) !== no.has(i + 1)),
       },
-      { onConflict: 'user_id,source_type,source_id', ignoreDuplicates: true },
-    );
-    if (sumErr) throw new Error(`memory_summaries: ${sumErr.message}`);
-
-    // 4. Síntesis del perfil vivo (best-effort: si la IA falla aquí, el import
-    //    ya vale — resumen y sesión existen).
-    try {
-      const { data: profile } = await adminSupabase
-        .from('user_memory_profile')
-        .select('*')
-        .eq('user_id', userId)
-        .maybeSingle();
-
-      const digest =
-        `RESUMEN NUEVO: ${summary}\nTEMAS: ${keyTopics.join(', ')}\n` +
-        `COMPROMISOS: ${commitments.join(' | ')}\nPREGUNTAS ABIERTAS: ${questions.join(' | ')}\n` +
-        `PERFIL ACTUAL: ${profile ? JSON.stringify({
-          identity: profile.identity_summary, goal: profile.current_goal,
-          blockers: profile.recurring_blockers, focus: profile.mentorship_focus,
-        }) : '(vacío)'}`;
-      const synth = await aiComplete(`${PROFILE_SYNTH_INSTRUCTION}\n\n${digest}`);
-
-      if (synth) {
-        const pick = (label: string, prev: unknown) =>
-          extractSection(synth, label).slice(0, 600) || (prev ?? null);
-        const openIncoming = commitments.map((text: string) => ({
-          id: text.toLowerCase().slice(0, 80),
-          text,
-        }));
-        const prevOpen = Array.isArray(profile?.commitments_open) ? profile.commitments_open : [];
-        const openById = new Map<string, any>();
-        for (const c of [...openIncoming, ...prevOpen]) {
-          if (c?.id && !openById.has(c.id)) openById.set(c.id, c);
-        }
-
-        await adminSupabase.from('user_memory_profile').upsert({
-          user_id: userId,
-          identity_summary: pick('IDENTIDAD', profile?.identity_summary),
-          current_goal: pick('META', profile?.current_goal),
-          decision_style: pick('ESTILO', profile?.decision_style),
-          mentorship_focus: pick('FOCO', profile?.mentorship_focus),
-          recurring_blockers: mergeStrings(profile?.recurring_blockers, splitList(extractSection(synth, 'BLOQUEOS')), 6),
-          recent_wins: mergeStrings(profile?.recent_wins, splitList(extractSection(synth, 'LOGROS')), 20),
-          current_risks: mergeStrings(profile?.current_risks, splitList(extractSection(synth, 'RIESGOS')), 6),
-          commitments_open: Array.from(openById.values()),
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'user_id' });
-      }
-    } catch (e) {
-      console.error('[plaud-sync] profile synth failed (no bloquea el import):', e);
-    }
-
-    await adminSupabase.from('plaud_imports').update({
-      status: 'imported',
-      session_id: session.id,
-      processed_at: new Date().toISOString(),
-      error: null,
-    }).eq('id', imp.id);
-
-    console.log(`[plaud-sync] imported ${imp.plaud_file_id} → user ${userId}`);
+    });
   } catch (e: any) {
-    await adminSupabase.from('plaud_imports').update({
-      status: 'error',
-      error: String(e?.message ?? e).slice(0, 500),
-    }).eq('id', imp.id);
+    await guardar({ status: 'error', matched_user_id: userId, error: String(e?.message ?? e).slice(0, 500) });
     throw e;
   }
 }
 
+// ─── Aprobar: lo propuesto pasa al cliente y a Norman ────────────────────────
+
+const textos = (v: unknown, prev: string[]): string[] =>
+  Array.isArray(v) ? v.map((x) => String(x).trim().slice(0, 500)).filter(Boolean).slice(0, 30) : prev;
+
+async function approveImport(id: string, body: any): Promise<string> {
+  // Se toma con un solo update: dos toques seguidos no crean dos sesiones.
+  // ponytail: si el servidor muere justo aquí queda en 'processing' y se destraba a mano.
+  const { data: imp } = await adminSupabase.from('plaud_imports')
+    .update({ status: 'processing' }).eq('id', id).eq('status', 'ready').select('*').maybeSingle();
+  if (!imp) throw new Error('esta ficha ya no está por aprobar');
+  try {
+    const d = imp.draft ?? {};
+    const userId = imp.matched_user_id;
+    const summary = (typeof body.summary === 'string' ? body.summary.trim() : '').slice(0, 4000) || d.summary || '';
+    const commitments = textos(body.commitments, d.commitments ?? []);
+    const vistos = new Set((Array.isArray(body.cumplidos) ? body.cumplidos : []).map(Number));
+    const anteriores: any[] = d.anteriores ?? [];
+    const questions: string[] = [
+      ...(d.questions ?? []),
+      // Lo marcó en la app pero en la sesión dijo que no: no se decide, se pregunta.
+      ...anteriores.filter((a, i) => a.hizo && !a.dijo && !vistos.has(i)).map((a) => `¿Qué pasó con «${a.texto}»?`),
+    ];
+
+    // Insert y no upsert: el índice único es parcial y ON CONFLICT no lo reconoce.
+    const { error: sumErr } = await adminSupabase.from('memory_summaries').insert({
+      user_id: userId, source_type: 'plaud', source_id: imp.plaud_file_id, summary,
+      key_topics: d.key_topics ?? [], commitments, unresolved_questions: questions,
+      emotional_tone: d.tone ?? '', suggested_next_focus: d.focus ?? '',
+    });
+    if (sumErr && sumErr.code !== '23505') throw new Error(`memory_summaries: ${sumErr.message}`);
+
+    // transcript NULL a propósito: el texto crudo se queda en plaud_imports.
+    const { data: session, error: sessErr } = await adminSupabase.from('mentorship_sessions').insert({
+      user_id: userId,
+      session_date: String(imp.recorded_at ?? imp.created_at).slice(0, 10),
+      transcript: null, notes: summary,
+      action_plan: commitments.map((text) => ({ text, done: false, source: 'manual' })),
+    }).select('id').single();
+    if (sessErr) throw new Error(`mentorship_sessions: ${sessErr.message}`);
+
+    const { error: finErr } = await adminSupabase.from('plaud_imports')
+      .update({ status: 'imported', session_id: session.id, processed_at: new Date().toISOString(), error: null })
+      .eq('id', imp.id);
+    if (finErr) throw new Error(`plaud_imports: ${finErr.message}`);
+
+    // De aquí en adelante la ficha ya vale: un fallo se registra, no la deshace.
+    for (const [i, a] of anteriores.entries()) {
+      if (!vistos.has(i) || a.hizo) continue;
+      const { data: s } = await adminSupabase.from('mentorship_sessions')
+        .select('action_plan').eq('id', a.sesion).eq('user_id', userId).maybeSingle();
+      const plan = Array.isArray(s?.action_plan) ? [...s.action_plan] : [];
+      const it = plan[a.indice];
+      const actual = String(typeof it === 'string' ? it : it?.title ?? it?.task ?? it?.text ?? '').trim();
+      if (actual !== a.texto) continue; // el plan cambió desde el borrador
+      plan[a.indice] = typeof it === 'string' ? { text: it, done: true, source: 'manual' } : { ...it, done: true };
+      const { error } = await adminSupabase.from('mentorship_sessions').update({ action_plan: plan }).eq('id', a.sesion);
+      if (error) console.error('[plaud-sync] acuerdo cumplido no guardado:', error.message);
+    }
+    enSegundoPlano(synthProfile(userId, summary, d.key_topics ?? [], commitments, questions));
+    return session.id;
+  } catch (e: any) {
+    await adminSupabase.from('plaud_imports')
+      .update({ status: 'ready', error: String(e?.message ?? e).slice(0, 500) }).eq('id', id).eq('status', 'processing');
+    throw e;
+  }
+}
+
+/** El perfil que lee Norman. Si la IA falla, la ficha aprobada sigue valiendo. */
+async function synthProfile(
+  userId: string, summary: string, keyTopics: string[], commitments: string[], questions: string[],
+): Promise<void> {
+  try {
+    const { data: profile } = await adminSupabase
+      .from('user_memory_profile')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    const digest =
+      `RESUMEN NUEVO: ${summary}\nTEMAS: ${keyTopics.join(', ')}\n` +
+      `COMPROMISOS: ${commitments.join(' | ')}\nPREGUNTAS ABIERTAS: ${questions.join(' | ')}\n` +
+      `PERFIL ACTUAL: ${profile ? JSON.stringify({
+        identity: profile.identity_summary, goal: profile.current_goal,
+        blockers: profile.recurring_blockers, focus: profile.mentorship_focus,
+      }) : '(vacío)'}`;
+    const synth = await aiComplete(`${PROFILE_SYNTH_INSTRUCTION}\n\n${digest}`);
+
+    if (synth) {
+      const pick = (label: string, prev: unknown) =>
+        extractSection(synth, label).slice(0, 600) || (prev ?? null);
+      const openIncoming = commitments.map((text: string) => ({
+        id: text.toLowerCase().slice(0, 80),
+        text,
+      }));
+      const prevOpen = Array.isArray(profile?.commitments_open) ? profile.commitments_open : [];
+      const openById = new Map<string, any>();
+      for (const c of [...openIncoming, ...prevOpen]) {
+        if (c?.id && !openById.has(c.id)) openById.set(c.id, c);
+      }
+
+      await adminSupabase.from('user_memory_profile').upsert({
+        user_id: userId,
+        identity_summary: pick('IDENTIDAD', profile?.identity_summary),
+        current_goal: pick('META', profile?.current_goal),
+        decision_style: pick('ESTILO', profile?.decision_style),
+        mentorship_focus: pick('FOCO', profile?.mentorship_focus),
+        recurring_blockers: mergeStrings(profile?.recurring_blockers, splitList(extractSection(synth, 'BLOQUEOS')), 6),
+        recent_wins: mergeStrings(profile?.recent_wins, splitList(extractSection(synth, 'LOGROS')), 20),
+        current_risks: mergeStrings(profile?.current_risks, splitList(extractSection(synth, 'RIESGOS')), 6),
+        commitments_open: Array.from(openById.values()),
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id' });
+    }
+  } catch (e) {
+    console.error('[plaud-sync] profile synth failed (no bloquea el import):', e);
+  }
+}
+
+/** Responde ya y sigue trabajando: el navegador o Google no esperan a la IA. */
+function enSegundoPlano(p: Promise<unknown>): void {
+  (globalThis as any).EdgeRuntime.waitUntil(p.catch((e: unknown) => console.error('[plaud-sync]', e)));
+}
+
+// ─── Google Meet: llega desde la cuenta del mentor ───────────────────────────
+
+async function esPrivado(userId: string): Promise<boolean> {
+  const { data, error } = await adminSupabase.from('profiles').select('private_from_staff').eq('id', userId).maybeSingle();
+  return Boolean(error) || Boolean(data?.private_from_staff); // ante la duda, privado
+}
+
+async function clientePorCorreo(email: string, mentorId: string): Promise<string | null> {
+  const { data, error } = await adminSupabase.rpc('user_id_by_email', { p_email: email });
+  if (error) throw new Error(`correo: ${error.message}`);
+  return data && data !== mentorId ? data : null;
+}
+
+async function recibirMeet(req: Request, body: any, origin?: string): Promise<Response> {
+  const enlace = req.headers.get('x-meet-token') ?? '';
+  if (!/^[0-9a-f-]{36}$/i.test(enlace)) return json({ error: 'Unauthorized' }, 401, origin);
+  const { data: link } = await adminSupabase.from('meet_links')
+    .update({ last_seen_at: new Date().toISOString() }).eq('token', enlace).select('mentor_id').maybeSingle();
+  const { data: mentor } = link ? await adminSupabase.from('profiles')
+    .select('is_admin, is_mentor').eq('id', link.mentor_id).maybeSingle() : { data: null };
+  if (!link || !(mentor?.is_admin || mentor?.is_mentor)) return json({ error: 'Unauthorized' }, 401, origin);
+
+  if (body.latido) {
+    // ¿Alguien que no tenía cuenta ya la tiene? Sus sesiones guardadas encuentran dueño.
+    const { data: sueltas } = await adminSupabase.from('plaud_imports').select('*')
+      .eq('mentor_id', link.mentor_id).eq('status', 'pending_review').is('matched_user_id', null)
+      .not('client_email', 'is', null).limit(20);
+    let n = 0;
+    for (const imp of sueltas ?? []) {
+      const id = await clientePorCorreo(imp.client_email, link.mentor_id);
+      if (!id || n >= 5 || await esPrivado(id)) continue;
+      n++;
+      enSegundoPlano(draftImport(imp, id));
+    }
+    return json({ ok: true, ubicadas: n }, 200, origin);
+  }
+
+  const texto = String(body.text ?? '').slice(0, MAX_TEXTO);
+  const email = String(body.email ?? '').trim().toLowerCase();
+  const inicio = new Date(body.started_at);
+  if (!/^[\w-]{10,100}$/.test(String(body.file_id ?? '')) || texto.length < 200 || !email.includes('@') || isNaN(+inicio)) {
+    return json({ error: 'datos incompletos' }, 400, origin);
+  }
+  const cliente = await clientePorCorreo(email, link.mentor_id);
+  if (cliente && await esPrivado(cliente)) return json({ ok: true, omitida: true }, 200, origin);
+
+  // La misma hora ya registrada (Plaud, o cargada a mano): es la misma conversación.
+  if (cliente) {
+    const cerca = (min: number) => new Date(+inicio + min * 60_000).toISOString();
+    const { data: ya } = await adminSupabase.from('plaud_imports').select('id')
+      .eq('matched_user_id', cliente).gte('recorded_at', cerca(-20)).lte('recorded_at', cerca(20)).limit(1);
+    if (ya?.length) return json({ ok: true, repetida: true }, 200, origin);
+  }
+
+  const titulo = String(body.title ?? '').trim().slice(0, 200);
+  const { data: imp, error } = await adminSupabase.from('plaud_imports').insert({
+    plaud_file_id: `meet:${body.file_id}`, recording_name: titulo, recorded_at: inicio.toISOString(),
+    transcript: texto, mentor_id: link.mentor_id, client_email: email,
+    client_label: titulo.replace(/one\s*to\s*one|1\s*:\s*1|uno\s*a\s*uno|mentor[ií]a|(?:primer encuentro\/?\s*)?sesi[oó]n(?:\s+con)?/gi, '')
+      .replace(/[()]/g, ' ').replace(/\s+/g, ' ').replace(/^[\s–-]+|[\s–-]+$/g, '') || null,
+    status: 'pending_review',
+  }).select('*').single();
+  if (error) {
+    if (error.code === '23505') return json({ ok: true, repetida: true }, 200, origin);
+    throw new Error(`plaud_imports: ${error.message}`);
+  }
+  if (cliente) enSegundoPlano(draftImport(imp, cliente));
+  return json({ ok: true }, 200, origin);
+}
+
 // ─── Batch: traer grabaciones nuevas de Plaud ────────────────────────────────
 
-async function runBatch(): Promise<{ fetched: number; imported: number; queued: number }> {
+async function runBatch(): Promise<{ fetched: number; ready: number; queued: number }> {
   const token = await getPlaudAccessToken();
 
   // Dos páginas de 50 — un cron horario nunca va a atrasarse más que eso.
@@ -400,7 +537,7 @@ async function runBatch(): Promise<{ fetched: number; imported: number; queued: 
     files.push(...data);
     if (data.length < 50) break;
   }
-  if (files.length === 0) return { fetched: 0, imported: 0, queued: 0 };
+  if (files.length === 0) return { fetched: 0, ready: 0, queued: 0 };
 
   const ids = files.map((f) => String(f.id));
   const { data: existing } = await adminSupabase
@@ -409,7 +546,7 @@ async function runBatch(): Promise<{ fetched: number; imported: number; queued: 
     .in('plaud_file_id', ids);
   const known = new Set((existing ?? []).map((r: any) => r.plaud_file_id));
   const fresh = files.filter((f) => !known.has(String(f.id)));
-  if (fresh.length === 0) return { fetched: files.length, imported: 0, queued: 0 };
+  if (fresh.length === 0) return { fetched: files.length, ready: 0, queued: 0 };
 
   // user_progress = la tabla real de usuarios con nombre (misma fuente que el
   // panel admin, ver lib/admin/queries.ts fetchUsers).
@@ -420,7 +557,7 @@ async function runBatch(): Promise<{ fetched: number; imported: number; queued: 
     .filter((u: any) => u.name)
     .map((u: any) => ({ userId: u.user_id, fullName: u.name }));
 
-  let imported = 0;
+  let ready = 0;
   let queued = 0;
 
   for (const file of fresh) {
@@ -466,8 +603,8 @@ async function runBatch(): Promise<{ fetched: number; imported: number; queued: 
 
       const match = matchRecordingToUser(String(file.name ?? ''), candidates);
       if (match.kind === 'match') {
-        await processImport(imp, match.userId);
-        imported++;
+        await draftImport(imp, match.userId);
+        ready++;
       } else {
         queued++; // 'none' o 'ambiguous' → cola de revisión (nunca adivinar)
       }
@@ -476,7 +613,7 @@ async function runBatch(): Promise<{ fetched: number; imported: number; queued: 
     }
   }
 
-  return { fetched: files.length, imported, queued };
+  return { fetched: files.length, ready, queued };
 }
 
 // ─── Handler ─────────────────────────────────────────────────────────────────
@@ -490,6 +627,9 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({}));
     const { batch, action, import_id, user_id } = body;
 
+    // Google no tiene sesión de la app: entra con el enlace de su mentor.
+    if (action === 'meet') return await recibirMeet(req, body, origin);
+
     // AUTH — mismo patrón que sync-wearables: service role o JWT; las acciones
     // de operación exigen además is_admin (esta función toca datos de terceros).
     const authHeader = req.headers.get('Authorization') ?? '';
@@ -497,15 +637,19 @@ Deno.serve(async (req: Request) => {
     const isServiceRole = token.length > 0 && token === SERVICE_ROLE_KEY;
 
     let isAdmin = false;
+    let isMentor = false;
+    let caller: string | null = null;
     if (token && !isServiceRole) {
       const { data: { user } } = await adminSupabase.auth.getUser(token);
       if (user) {
         const { data: prof } = await adminSupabase
           .from('profiles')
-          .select('is_admin')
+          .select('is_admin, is_mentor')
           .eq('id', user.id)
           .maybeSingle();
         isAdmin = Boolean(prof?.is_admin);
+        isMentor = Boolean(prof?.is_mentor);
+        caller = user.id;
       }
     }
 
@@ -514,31 +658,48 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, ...(await runBatch()) }, 200, origin);
     }
 
-    if (!isServiceRole && !isAdmin) return json({ error: 'Unauthorized' }, 401, origin);
+    if (!isServiceRole && !isAdmin && !isMentor) return json({ error: 'Unauthorized' }, 401, origin);
 
     if (action === 'sync') {
+      if (!isServiceRole && !isAdmin) return json({ error: 'Unauthorized' }, 401, origin);
       return json({ ok: true, ...(await runBatch()) }, 200, origin);
     }
 
-    if (action === 'assign') {
-      if (!import_id || !user_id) return json({ error: 'import_id y user_id requeridos' }, 400, origin);
+    if (action === 'assign' || action === 'approve' || action === 'ignore') {
+      if (!import_id) return json({ error: 'import_id requerido' }, 400, origin);
       const { data: imp } = await adminSupabase
         .from('plaud_imports')
         .select('*')
         .eq('id', import_id)
         .maybeSingle();
-      if (!imp) return json({ error: 'import no encontrado' }, 404, origin);
-      if (imp.status === 'imported') return json({ error: 'ya importado' }, 409, origin);
-      await processImport(imp, user_id);
-      return json({ ok: true }, 200, origin);
-    }
+      // Un mentor solo toca las sesiones que dio. Lo privado, solo su dueño.
+      const suya = isServiceRole || isAdmin || (imp && imp.mentor_id === caller);
+      const oculta = imp?.matched_user_id && imp.matched_user_id !== caller && !isServiceRole
+        && await esPrivado(imp.matched_user_id);
+      if (!imp || !suya || oculta) return json({ error: 'grabación no encontrada' }, 404, origin);
 
-    if (action === 'ignore') {
-      if (!import_id) return json({ error: 'import_id requerido' }, 400, origin);
-      await adminSupabase.from('plaud_imports')
-        .update({ status: 'ignored' })
-        .eq('id', import_id)
-        .neq('status', 'imported');
+      if (action === 'approve') {
+        return json({ ok: true, session_id: await approveImport(import_id, body) }, 200, origin);
+      }
+      if (imp.status === 'imported' || imp.status === 'processing') return json({ error: 'ya aprobada' }, 409, origin);
+
+      if (action === 'ignore') {
+        const { error } = await adminSupabase.from('plaud_imports')
+          .update({ status: 'ignored' })
+          .eq('id', import_id)
+          .in('status', ['pending_review', 'ready', 'error']);
+        if (error) throw new Error(error.message);
+        return json({ ok: true }, 200, origin);
+      }
+
+      if (!user_id) return json({ error: 'user_id requerido' }, 400, origin);
+      if (!isServiceRole && user_id !== caller && await esPrivado(user_id)) return json({ error: 'cuenta privada' }, 403, origin);
+      if (!isServiceRole && !isAdmin) {
+        const { data: asignado } = await adminSupabase.from('mentor_assignments')
+          .select('user_id').eq('user_id', user_id).eq('mentor_id', caller).maybeSingle();
+        if (!asignado) return json({ error: 'no es tu cliente' }, 403, origin);
+      }
+      await draftImport(imp, user_id);
       return json({ ok: true }, 200, origin);
     }
 

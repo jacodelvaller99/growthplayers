@@ -26,6 +26,8 @@ const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 // Límite defensivo del payload de chat (~64 KB de mensajes). Presupuesto burdo:
 // evita contextos desbocados antes de tener budgets por interacción reales.
 const MAX_MESSAGES_BYTES = 64_000;
+// Una mentoría transcrita ronda los 160 mil caracteres. Solo entre funciones.
+const MAX_MESSAGES_BYTES_SERVER = 400_000;
 
 type ChatMessage = { role: string; content: string };
 
@@ -285,7 +287,7 @@ Deno.serve(async (req: Request) => {
     if (!Array.isArray(messages) || messages.length === 0) {
       return json({ error: 'messages is required' }, 400, origin);
     }
-    if (JSON.stringify(messages).length > MAX_MESSAGES_BYTES) {
+    if (JSON.stringify(messages).length > (token === SERVICE_ROLE_KEY ? MAX_MESSAGES_BYTES_SERVER : MAX_MESSAGES_BYTES)) {
       return json({ error: 'payload too large' }, 413, origin);
     }
 

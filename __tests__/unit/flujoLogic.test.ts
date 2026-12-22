@@ -39,6 +39,12 @@ describe('decisionesDeHoy', () => {
   });
 });
 
+it('una ficha por aprobar es lo primero de Hoy', () => {
+  const d = decisionesDeHoy({ ahora: HOY, clientes: [], ficha: { id: 'g1', nombre: 'Ana' }, reportes: 1 });
+  expect(d.map((x) => x.id)).toEqual(['ficha:g1', 'reportes']);
+  expect(d[0]!.titulo).toBe('Aprueba la ficha de Ana.');
+});
+
 describe('accesos', () => {
   it('cuenta la fecha más lejana por persona e ignora a quien tiene algo sin vencimiento', () => {
     const r = accesosPorVencer([

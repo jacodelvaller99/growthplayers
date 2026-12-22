@@ -1,9 +1,9 @@
 /**
  * Admin — Plaud: cola de revisión + sincronización de mentorías grabadas.
  *
- * Las grabaciones cuyo nombre matchea a un cliente se importan solas (cron
- * horario). Aquí vive lo demás: sincronizar a demanda, asignar con un clic lo
- * que no matcheó (nombre ambiguo o sin cliente) y ver el historial de imports.
+ * Toda grabación con cliente conocido queda como ficha por aprobar
+ * (admin/grabacion/[id]). Aquí: sincronizar Plaud a demanda, decir de quién es
+ * lo que no se reconoció y ver el historial.
  */
 
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -39,7 +39,8 @@ import {
 const STATUS_LABEL: Record<PlaudImportRow['status'], string> = {
   pending_review: 'EN COLA',
   processing: 'PROCESANDO',
-  imported: 'IMPORTADO',
+  ready: 'POR APROBAR',
+  imported: 'APROBADA',
   ignored: 'IGNORADO',
   error: 'ERROR',
 };
@@ -47,6 +48,7 @@ const STATUS_LABEL: Record<PlaudImportRow['status'], string> = {
 const STATUS_COLOR: Record<PlaudImportRow['status'], string> = {
   pending_review: palette.goldText,
   processing: palette.smoke,
+  ready: palette.goldText,
   imported: palette.success,
   ignored: palette.smoke,
   error: palette.danger,
@@ -328,7 +330,7 @@ export default function AdminPlaudScreen() {
     if (res.ok) {
       showAlert(
         'Sincronización completa',
-        `${res.fetched ?? 0} grabaciones revisadas · ${res.imported ?? 0} importadas · ${res.queued ?? 0} en cola`,
+        `${res.fetched ?? 0} grabaciones revisadas · ${res.ready ?? 0} por aprobar · ${res.queued ?? 0} en cola`,
       );
     } else {
       showAlert('Error', res.error ?? 'No se pudo sincronizar');
@@ -340,7 +342,8 @@ export default function AdminPlaudScreen() {
     setBusyId(imp.id);
     const res = await assignPlaudImport(imp.id, userId);
     setBusyId(null);
-    if (!res.ok) showAlert('Error', res.error ?? 'No se pudo asignar');
+    if (res.ok) { router.push(`/admin/grabacion/${imp.id}` as never); return; }
+    showAlert('Error', res.error ?? 'No se pudo asignar');
     await load();
   };
 
@@ -376,9 +379,8 @@ export default function AdminPlaudScreen() {
         <View style={{ flex: 1 }}>
           <Text style={styles.infoTitle}>MENTORÍAS GRABADAS</Text>
           <Text style={styles.infoSub}>
-            Nombra la grabación en Plaud con el nombre del cliente (&ldquo;Juan Pérez — sesión 3&rdquo;)
-            y se importa sola cada hora: resumen, compromisos y memoria. Lo que no matchea
-            cae aquí para que lo asignes con un clic.
+            Las sesiones de Google Meet llegan solas. Las de Plaud, con el nombre del cliente
+            (&ldquo;Juan Pérez, sesión 3&rdquo;). Nada llega al cliente hasta que lo apruebes.
           </Text>
         </View>
       </PremiumCard>
@@ -432,7 +434,13 @@ export default function AdminPlaudScreen() {
             <Text style={styles.emptyText}>Aún no hay imports. Pulsa &ldquo;Sincronizar ahora&rdquo;.</Text>
           ) : (
             history.map((imp) => (
-              <View key={imp.id} style={styles.historyRow}>
+              <Pressable
+                key={imp.id}
+                style={styles.historyRow}
+                disabled={imp.status !== 'ready'}
+                onPress={() => router.push(`/admin/grabacion/${imp.id}` as never)}
+                accessibilityRole="button"
+                accessibilityLabel={`Revisar ${imp.recording_name ?? 'grabación sin nombre'}`}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.historyName} numberOfLines={1}>
                     {imp.recording_name ?? '(sin nombre)'}
@@ -442,7 +450,7 @@ export default function AdminPlaudScreen() {
                 <Text style={[styles.historyStatus, { color: STATUS_COLOR[imp.status] }]}>
                   {STATUS_LABEL[imp.status]}
                 </Text>
-              </View>
+              </Pressable>
             ))
           )}
         </>

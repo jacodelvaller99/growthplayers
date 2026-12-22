@@ -99,3 +99,27 @@ export function segmentsToTranscript(segments: PlaudSegment[]): string {
     .filter((line): line is string => line !== null)
     .join('\n');
 }
+
+// ─── El triángulo: lo que dijo, lo que hizo, lo que vio su mentor ────────────
+
+/** Un acuerdo anterior del que se habló en la sesión. `hizo` = marcado en la app. */
+export interface AcuerdoAnterior { texto: string; dijo: boolean; hizo: boolean; sesion: string; indice: number }
+
+export interface Borrador {
+  summary: string; key_topics: string[]; commitments: string[]; questions: string[];
+  tone: string; focus: string;
+  /** Solo etiquetas: lo delicado o de otra persona no entra a la ficha. */
+  delicado: string[];
+  anteriores: AcuerdoAnterior[];
+}
+
+/**
+ * Compara lo que dijo con lo que marcó. El tercer lado lo pone el mentor al
+ * aprobar: `visto` es solo el valor con el que arranca su casilla.
+ */
+export function cruzar(a: Pick<AcuerdoAnterior, 'dijo' | 'hizo'>): { detalle: string; visto: boolean } | null {
+  if (a.dijo && a.hizo) return { detalle: 'Lo dijo y lo marcó.', visto: true };
+  if (a.dijo) return { detalle: 'Lo dijo, pero no lo marcó. ¿Tú lo viste?', visto: false };
+  if (a.hizo) return { detalle: 'Lo marcó, pero dijo que no. Queda como pregunta.', visto: false };
+  return null; // no lo hizo y lo dijo: sigue abierto, no hay nada que decidir
+}

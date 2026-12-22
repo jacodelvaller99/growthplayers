@@ -40,7 +40,7 @@ jest.mock('@/lib/memory', () => ({
   addAdminNote: jest.fn(), insertSummary: jest.fn(), upsertSessionDigest: jest.fn(),
 }));
 jest.mock('@/lib/plaud', () => ({
-  fetchPlaudImports: jest.fn().mockResolvedValue([]), porUbicar: () => [], fetchTranscriptOfSession: jest.fn().mockResolvedValue(null),
+  fetchPlaudImports: jest.fn().mockResolvedValue([]), porUbicar: () => [], porAprobarFicha: () => [], fetchTranscriptOfSession: jest.fn().mockResolvedValue(null),
 }));
 jest.mock('@/lib/admin/actions', () => ({ adminUpdateActionPlan: jest.fn().mockResolvedValue({ success: true }) }));
 jest.mock('@/components/admin/TrackingCalendar', () => ({ TrackingCalendar: () => null }));

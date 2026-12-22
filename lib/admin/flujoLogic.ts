@@ -29,12 +29,21 @@ export function decisionesDeHoy(i: {
   clientes: BoardClient[];
   vencen?: { userId: string; nombre: string; expira: string }[];
   grabacion?: { id: string; nombre: string | null; fecha: string | null; segundos: number | null } | null;
+  ficha?: { id: string; nombre: string | null } | null;
   reportes?: number;
   temaLunes?: { indice: number; nombre: string } | null;
   ahora?: number;
 }): Decision[] {
   const ahora = i.ahora ?? Date.now();
   const out: Decision[] = [];
+  if (i.ficha) {
+    out.push({
+      id: `ficha:${i.ficha.id}`,
+      titulo: `Aprueba la ficha de ${limpio(i.ficha.nombre) || 'tu sesión'}.`,
+      detalle: 'Ya leímos la grabación. Falta lo que viste tú.',
+      boton: 'REVISAR', ruta: `/admin/grabacion/${i.ficha.id}`,
+    });
+  }
   const c = i.clientes.find((x) => x.stage !== 'onPlan');
   if (c) {
     const copia = {

@@ -73,7 +73,7 @@ const NAV: NavItem[] = [
 ];
 
 /** Lo que abre quien no tiene panel completo (la base impone los datos; esto, las pantallas). */
-const RUTAS_SIMPLES = ['/admin/cliente/', '/admin/mentor/'];
+const RUTAS_SIMPLES = ['/admin/cliente/', '/admin/mentor/', '/admin/grabacion/', '/admin/conectar'];
 const PANTALLAS_SIMPLES = NAV.filter((n) => !n.completo).map((n) => n.route);
 
 function seccionDe(pathname: string): string {
