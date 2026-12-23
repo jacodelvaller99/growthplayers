@@ -1555,9 +1555,6 @@ const styles = StyleSheet.create({
     color: palette.ivory,
   },
   userChatText: {
-    fontFamily: Fonts.sans,
-    fontSize: 17,
-    lineHeight: 25,
     color: palette.goldText,
     textAlign: 'right',
   },
