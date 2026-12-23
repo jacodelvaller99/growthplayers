@@ -59,7 +59,7 @@ interface QueuedEvent {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function generateUUID(): string {
+export function generateUUID(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }
@@ -81,6 +81,7 @@ class PolarisAnalytics {
   private readonly FLUSH_THRESHOLD = 20;       // flush after 20 events
   private lastIntelCall = 0;
   private currentScreen: { name: string; since: number } | null = null;
+  private pantallaAlSalir: string | null = null;
 
   // ── Identity ────────────────────────────────────────────────────────────────
 
@@ -142,7 +143,8 @@ class PolarisAnalytics {
     Promise.resolve().then(async () => {
       try {
         const rows = batch.map((e) => ({ ...e, user_id: userId }));
-        await intel.events().insert(rows);
+        const { error } = await intel.events().insert(rows);
+        if (error) throw error;
 
         // Recalcular inteligencia como mucho cada 5 min: con la medición
         // completa llegan lotes cada pocos segundos.
@@ -154,7 +156,9 @@ class PolarisAnalytics {
           })
           .catch(() => { /* silent — edge function may not be deployed yet */ });
       } catch {
-        // Silent failure — analytics must never crash the app
+        // Sin red: el lote vuelve a la cola y sale con el siguiente. Tope para no
+        // crecer sin fin; nunca se mezcla con otra cuenta.
+        if (this.userId === userId && this.mlConsent) this.queue = [...batch, ...this.queue].slice(-500);
       }
     });
   }
@@ -235,11 +239,15 @@ class PolarisAnalytics {
   appOpen(source: 'direct' | 'notification' | 'link' = 'direct') {
     this.resetSession();
     this.track('app_open', { source });
+    // Al volver a la app la ruta no cambia: sin esto, el tiempo desde que se
+    // vuelve hasta el próximo cambio de pantalla no se contaba.
+    if (this.pantallaAlSalir) { const s = this.pantallaAlSalir; this.pantallaAlSalir = null; this.navigate(s); }
   }
 
   appBackground(sessionDurationMs: number) {
     const prev = this.currentScreen;
     if (prev) this.track('screen_leave', { dwell_ms: Date.now() - prev.since }, prev.name);
+    this.pantallaAlSalir = prev?.name ?? this.pantallaAlSalir;
     this.currentScreen = null;
     this.track('app_background', { session_duration_ms: sessionDurationMs });
     this.flush(); // Always flush on background to preserve data

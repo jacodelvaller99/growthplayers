@@ -21,6 +21,7 @@ import {
   type JornadaLog,
   type JornadaStep,
 } from '@/lib/jornadaLogic';
+import { cuentaHoy } from '@/lib/practicaLogic';
 import { logSilentError } from '@/lib/observability';
 import { readLocal, writeLocal } from '@/storage/local';
 
@@ -55,7 +56,7 @@ export function useJornada(): Jornada | null {
   const wellnessToday = useMemo(
     () =>
       (state.wellnessSessions ?? []).some(
-        (s) => s.completedAt && localDateKey(new Date(s.completedAt)) === today,
+        (s) => s.completedAt && cuentaHoy(s) && localDateKey(new Date(s.completedAt)) === today,
       ),
     [state.wellnessSessions, today],
   );

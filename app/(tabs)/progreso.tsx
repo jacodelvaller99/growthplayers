@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TrackingCalendar, type TrackingData } from '@/components/admin/TrackingCalendar';
+import { MiTiempo } from '@/components/MiTiempo';
 import { BotonOro, Fila, Pantalla, Pliegue } from '@/components/pantalla';
 import { EstrellaDias } from '@/components/viva';
 import { Fonts, palette } from '@/constants/theme';
@@ -20,7 +21,7 @@ import { dayKeyOf } from '@/lib/utils';
 
 export default function ProgresoScreen() {
   const router = useRouter();
-  const { state } = useLifeFlow();
+  const { state, userId } = useLifeFlow();
 
   const wellness = useMemo(() => state.wellnessSessions ?? [], [state.wellnessSessions]);
 
@@ -63,6 +64,8 @@ export default function ProgresoScreen() {
     videos: [],
   }), [state.checkIns, wellness, state.mentorMessages]);
 
+  const minutosDia = Math.round(
+    wellness.filter((w) => dayKeyOf(w.completedAt) === dia.key).reduce((a, w) => a + w.durationSeconds, 0) / 60);
   const n = estrella.encendidos;
   const flecha = (d: 1 | -1, nombre: string, icono: 'chevron-left' | 'chevron-right', off: boolean) => (
     <Pressable
@@ -89,6 +92,7 @@ export default function ProgresoScreen() {
         <View style={styles.diaTexto} accessibilityLiveRegion="polite">
           <Text style={styles.diaFecha}>{dia.esHoy ? 'Hoy' : fechaLarga(dia.key)}</Text>
           <Text style={styles.diaQue}>{describirDia(dia)}</Text>
+          {minutosDia > 0 && <Text style={styles.diaQue}>{`${minutosDia}\u00A0min de práctica.`}</Text>}
         </View>
         {flecha(1, 'Día siguiente', 'chevron-right', sel === estrella.hoy)}
       </View>
@@ -98,6 +102,7 @@ export default function ProgresoScreen() {
         value={`${modulosTerminados(state.completedLessons ?? [])} de ${modulosNumerados().length} terminados`}
         onPress={() => router.push('/(tabs)/programas' as never)}
       />
+      <MiTiempo userId={userId} practicas={wellness} />
       <Pliegue label="MI MES" value="Ver el calendario" last>
         <TrackingCalendar local={data} />
       </Pliegue>

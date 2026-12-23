@@ -18,10 +18,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PrimaryButton, screen } from '@/components/polaris';
 import { Fonts, palette, spacing } from '@/constants/theme';
+import { usePracticaMedida } from '@/hooks/use-practica-medida';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { withRitualDone, RITUAL_LOG_KEY, type RitualMode } from '@/lib/ritualLogic';
 import { localDateKey } from '@/lib/jornadaLogic';
 import { logSilentError } from '@/lib/observability';
+import { RESPIRACION_ENTRADA } from '@/lib/practicaLogic';
 import { writeLocal } from '@/storage/local';
 
 const BOX_PHASES = [
@@ -45,6 +47,7 @@ export default function RitualScreen() {
   const [phaseLeft, setPhaseLeft] = useState<number>(BOX_PHASES[0].duration);
   const [cycles, setCycles] = useState(0);
   const scaleAnim = useRef(new Animated.Value(0.9)).current;
+  const { start: medir, stop: guardar } = usePracticaMedida('breathing', RESPIRACION_ENTRADA);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const finish = useCallback(async (mode: RitualMode) => {
@@ -86,11 +89,13 @@ export default function RitualScreen() {
     if (phase === 'breathing' && cycles >= CYCLES) {
       if (tickRef.current) clearInterval(tickRef.current);
       if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      guardar(true);
       setPhase('done');
     }
-  }, [cycles, phase]);
+  }, [cycles, phase, guardar]);
 
   const startBreathing = () => {
+    medir();
     setPhase('breathing');
     setPhaseIdx(0);
     setPhaseLeft(BOX_PHASES[0].duration);

@@ -99,8 +99,11 @@ export default function PerfilPublicoScreen() {
         text: 'Bloquear', style: 'destructive',
         onPress: async () => {
           try {
-            await anyDb.from('user_blocks').insert({ blocker_id: userId, blocked_id: profileId });
-          } catch { /* degradable */ }
+            await anyDb.from('user_blocks').insert({ blocker_id: userId, blocked_id: profileId }).throwOnError();
+          } catch {
+            setNotice('No pudimos bloquear. Inténtalo de nuevo.');
+            return;
+          }
           router.back();
         },
       },

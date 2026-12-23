@@ -28,7 +28,10 @@ export async function streamAnthropic(
     const { proxyChatFetch } = await import('./aiProxy');
     const response = await proxyChatFetch('anthropic', messages, guard.signal);
     const text = await parseSSEStream(response, onChunk, guard.signal, guard.activity);
-    if (guard.timedOut && !text) throw new Error('Claude stream timeout (no data)');
+    // También con texto a medias: una respuesta cortada no puede pasar por completa.
+    if (guard.timedOut) throw new Error('Claude stream timeout');
+    // 200 sin una sola palabra es un fallo: antes quedaba guardado un «…» como respuesta.
+    if (!text.trim() && !signal?.aborted) throw new Error('Claude respondió vacío');
     return text;
   } catch (err) {
     if (guard.timedOut && !signal?.aborted) throw new Error('Claude stream timeout');

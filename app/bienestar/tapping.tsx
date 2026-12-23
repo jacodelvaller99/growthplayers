@@ -12,7 +12,7 @@ import { CaraPuntos } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -28,7 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScreen } from '@/components/polaris';
 import SafetyWarning from '@/components/SafetyWarning';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
-import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { usePracticaMedida } from '@/hooks/use-practica-medida';
 import { Fuentes } from '@/components/Fuentes';
 
 // ─── Haptic ───────────────────────────────────────────────────────────────────
@@ -155,7 +155,7 @@ export default function TappingScreen() {
   const sc = useScreen();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { saveWellnessSession } = useLifeFlow();
+  const { start: medir, stop: guardar, running: midiendo } = usePracticaMedida('meditation', 'Tapping EFT');
 
   // Screen states: 'setup' | 'tapping' | 'close' | 'done'
   type ScreenState = 'setup' | 'tapping' | 'close' | 'done';
@@ -164,7 +164,6 @@ export default function TappingScreen() {
   const [intensityBefore, setIntensityBefore] = useState(7);
   const [intensityAfter, setIntensityAfter] = useState(3);
   const [pointIdx, setPointIdx] = useState(0);
-  const [startedAt] = useState(Date.now());
 
   const point = TAPPING_POINTS[pointIdx];
   const isLast = pointIdx === TAPPING_POINTS.length - 1;
@@ -190,12 +189,17 @@ export default function TappingScreen() {
     }
   }, [pointIdx]);
 
-  const finish = useCallback(async () => {
-    const secs = Math.round((Date.now() - startedAt) / 1000);
-    await saveWellnessSession({ type: 'meditation', sessionName: 'Tapping EFT', durationSeconds: Math.max(secs, 60), completedAt: new Date().toISOString() });
+  // El reloj arranca con el primer punto, no al abrir la pantalla.
+  useEffect(() => {
+    if (screen === 'tapping' && !midiendo) medir();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
+
+  const finish = useCallback(() => {
+    guardar(true);
     haptic('success');
     setScreen('done');
-  }, [saveWellnessSession, startedAt]);
+  }, [guardar]);
 
   // Shared header
   const renderHeader = (onBack: () => void) => (

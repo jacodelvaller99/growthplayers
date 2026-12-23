@@ -115,13 +115,13 @@ export default function AjustesScreen() {
 
   const clear = () => {
     if (Platform.OS === 'web') {
-      const ok = window.confirm('¿Limpiar todos los datos de Polaris?');
+      const ok = window.confirm('Se borra tu chat con Norman y se cierra la sesión en este equipo. Tu progreso guardado vuelve al entrar. ¿Continuar?');
       if (ok) clearData();
       return;
     }
     Alert.alert(
       'LIMPIAR DATOS',
-      'Esto elimina todo el progreso local de Polaris. Esta acción no se puede deshacer.',
+      'Se borra tu chat con Norman y se cierra la sesión en este equipo. Tu progreso guardado vuelve al entrar.',
       [
         { text: 'Cancelar', style: 'cancel' },
         { text: 'Limpiar', style: 'destructive', onPress: clearData },

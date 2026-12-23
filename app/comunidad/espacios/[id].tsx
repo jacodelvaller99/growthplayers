@@ -181,11 +181,13 @@ export default function EspacioDetalleScreen() {
     setPostError(null);
     setSubmitting(true);
     try {
-      await anyDb.from('community_posts').insert({ user_id: userId, content: text, space_id: spaceId, is_pinned: false });
+      await anyDb.from('community_posts').insert({ user_id: userId, content: text, space_id: spaceId, is_pinned: false }).throwOnError();
       setNewPost('');
       const blocked = await fetchBlockedIds(userId);
       await loadPosts(blocked);
-    } catch { /* degradable */ }
+    } catch {
+      setPostError('No se pudo publicar. Inténtalo de nuevo.');
+    }
     setSubmitting(false);
   };
 
@@ -225,10 +227,11 @@ export default function EspacioDetalleScreen() {
     setPosts((prev) => prev.filter((p) => p.user_id !== post.user_id));
     setActionPost(null);
     try {
-      await anyDb.from('user_blocks').insert({ blocker_id: userId, blocked_id: post.user_id });
+      await anyDb.from('user_blocks').insert({ blocker_id: userId, blocked_id: post.user_id }).throwOnError();
       setNotice(`Bloqueaste a ${post.author_name}. No verás más su contenido.`);
     } catch {
-      setNotice(`Bloqueaste a ${post.author_name}.`);
+      setNotice(`No pudimos bloquear a ${post.author_name}. Inténtalo de nuevo.`);
+      await loadPosts(await fetchBlockedIds(userId));
     }
   };
 

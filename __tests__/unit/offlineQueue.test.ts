@@ -16,7 +16,7 @@ jest.mock('@/lib/supabase', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { enqueueWrite, flushQueue } = require('@/lib/offlineQueue');
+const { conPendientes, enqueueWrite, flushQueue, initOfflineFlush, pendientesDe } = require('@/lib/offlineQueue');
 
 const QUEUE = 'offline_queue_v1';
 const item = {
@@ -65,5 +65,58 @@ describe('flushQueue', () => {
     await flushQueue();
     expect(mockInsert).not.toHaveBeenCalled();
     expect((mockStore[QUEUE] as unknown[]).length).toBe(1);
+  });
+
+  it('lo que se encola mientras se está subiendo no se pierde', async () => {
+    await enqueueWrite(item);
+    mockUpsert.mockImplementationOnce(async () => {
+      await enqueueWrite({ ...item, payload: { ...item.payload, client_id: 'c2' } });
+      return { error: null };
+    });
+    await flushQueue();
+    const cola = mockStore[QUEUE] as { payload: { client_id: string } }[];
+    expect(cola.map((q) => q.payload.client_id)).toEqual(['c2']);
+  });
+
+  it('dos cambios a la misma fila se suman, no se pisan', async () => {
+    const perfil = { table: 'user_profiles', onConflict: 'user_id' };
+    await enqueueWrite({ ...perfil, payload: { user_id: 'u1', name: 'Ana', purpose: 'norte' } });
+    await enqueueWrite({ ...perfil, payload: { user_id: 'u1', name: 'Ana María' } });
+    const cola = mockStore[QUEUE] as { payload: unknown }[];
+    expect(cola).toHaveLength(1);
+    expect(cola[0].payload).toEqual({ user_id: 'u1', name: 'Ana María', purpose: 'norte' });
+  });
+});
+
+describe('lo pendiente se sigue viendo al reabrir', () => {
+  const checkin = (date: string, energy: number, user_id = 'u1') =>
+    ({ table: 'daily_checkins', payload: { user_id, date, energy }, onConflict: 'user_id,date' });
+
+  it('suma lo que falta, corrige lo que ya estaba e ignora a otra persona', async () => {
+    await enqueueWrite(checkin('2026-12-22', 9));
+    await enqueueWrite(checkin('2026-12-21', 7));
+    await enqueueWrite(checkin('2026-12-20', 1, 'otra'));
+    const cola = await pendientesDe('u1');
+    const filas = conPendientes([{ id: 'a', user_id: 'u1', date: '2026-12-21', energy: 3 }], cola, 'daily_checkins');
+    expect(filas.map((f: { date: string; energy: number }) => [f.date, f.energy])).toEqual([['2026-12-21', 7], ['2026-12-22', 9]]);
+    expect(conPendientes([], cola, 'lesson_tasks')).toEqual([]);
+  });
+});
+
+describe('initOfflineFlush', () => {
+  it('reintenta solo cada minuto, sin reabrir la app', async () => {
+    jest.useFakeTimers();
+    try {
+      await enqueueWrite(item);
+      mockUpsert.mockResolvedValueOnce({ error: { message: 'fetch failed' } }).mockResolvedValue({ error: null });
+      const parar = initOfflineFlush();
+      await jest.advanceTimersByTimeAsync(0);
+      expect((mockStore[QUEUE] as unknown[]).length).toBe(1);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(mockStore[QUEUE]).toEqual([]);
+      parar();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

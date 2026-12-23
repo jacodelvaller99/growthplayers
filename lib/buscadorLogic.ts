@@ -4,6 +4,8 @@
  * del dispositivo.
  */
 
+import { CRISIS } from '@/lib/crisis';
+
 /** Sin tildes ni mayúsculas. */
 const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 
@@ -48,11 +50,6 @@ export const DESTINOS: Destino[] = [
 const MULETILLAS = new Set(
   'no me mi que el la los las un una de del en con y a al estoy quiero siento muy tengo ver es hoy puedo para por ya se lo le'.split(' '),
 );
-
-// Misma familia de frases que el internista (lib/internistLogic): aquí la
-// respuesta es fija y local, nunca depende de la IA.
-const CRISIS =
-  /suicid|matarme|morirme|quiero morir|ganas de morir|quitarme la vida|acabar con (mi vida|todo)|hacerme dano|lastimarme|cortarme|autolesion|no quiero (vivir|seguir viviendo|existir)/;
 
 export type Resultado = { tipo: 'crisis' } | { tipo: 'lista'; items: Destino[] };
 

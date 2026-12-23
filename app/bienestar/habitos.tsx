@@ -1,4 +1,5 @@
 import { SolHabitos } from '@/components/viva';
+import { rachaDeHabito } from '@/lib/habitosLogic';
 import { localDateKey } from '@/lib/utils';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
@@ -7,6 +8,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { Pantalla, TarjetaOro } from '@/components/pantalla';
+import { logSilentError } from '@/lib/observability';
 import { db2 } from '@/lib/supabase';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { palette, Fonts, hitBox } from '@/constants/theme';
@@ -96,11 +98,12 @@ export default function HabitosScreen() {
     try {
       const today = localDateKey(new Date());
       // Pedimos también las columnas nuevas. db2.habits() es el cliente SIN TIPAR.
-      const { data } = await db2.habits()
+      const { data, error } = await db2.habits()
         .select(`id, name, category, streak, time_of_day, sequence_order, points, importance_text, video_url, guide_url, options, habit_logs(date)`)
         .eq('user_id', userId)
         .eq('is_active', true)
         .order('sequence_order', { ascending: true });
+      if (error) throw error;
 
       const mapped: Habit[] = (data ?? []).map((h: any) => {
         const tmpl = findTemplate(h.category);
@@ -108,7 +111,8 @@ export default function HabitosScreen() {
           id:             h.id,
           name:           h.name,
           category:       h.category,
-          streak:         h.streak ?? 0,
+          // De los días marcados: el contador guardado no volvía a cero al faltar un día.
+          streak:         rachaDeHabito((h.habit_logs ?? []).map((l: any) => l.date), today),
           completedToday: (h.habit_logs ?? []).some((l: any) => l.date === today),
           timeOfDay:      (h.time_of_day as TimeOfDay) ?? tmpl?.timeOfDay ?? 'anytime',
           sequenceOrder:  h.sequence_order ?? tmpl?.sequence ?? 0,
@@ -124,15 +128,20 @@ export default function HabitosScreen() {
       setHabits(mapped);
       // Rehidrata los recordatorios desde el SO (persisten entre reinicios).
       setReminders(await getScheduledRemindersByHabit());
-    } catch { /* la tabla/columnas pueden no existir aún */ }
+    } catch (e) {
+      logSilentError('habitos.cargar', e);
+      showBanner('error', 'No pudimos cargar tus hábitos. Revisa tu conexión.');
+    }
   };
 
   useEffect(() => { loadHabits(); }, [userId]);
 
+  const creando = useRef(false);
   const createHabit = async (template: HabitTemplate) => {
-    if (!userId) return;
+    if (!userId || creando.current) return;   // doble toque = dos hábitos iguales
+    creando.current = true;
     try {
-      await db2.habits().insert({
+      const { error } = await db2.habits().insert({
         user_id:         userId,
         name:            template.name,
         category:        template.category,
@@ -145,8 +154,10 @@ export default function HabitosScreen() {
         guide_url:       template.guideUrl ?? null,
         options:         template.options ?? [],
       });
-      loadHabits();
+      if (error) throw error;
+      await loadHabits();
     } catch { showBanner('error', 'No se pudo añadir el hábito. Intenta de nuevo.'); }
+    creando.current = false;
   };
 
   const toggleToday = async (habit: Habit) => {
@@ -160,24 +171,31 @@ export default function HabitosScreen() {
     ));
     try {
       if (habit.completedToday) {
-        await db2.habitLogs()
+        const { error } = await db2.habitLogs()
           .delete()
           .eq('habit_id', habit.id)
           .eq('user_id', userId)
           .eq('date', today);
+        if (error) throw error;
         await db2.habits()
           .update({ streak: Math.max(0, habit.streak - 1) })
-          .eq('id', habit.id);
+          .eq('id', habit.id)
+          .throwOnError();
       } else {
-        await db2.habitLogs().upsert({
+        const { error } = await db2.habitLogs().upsert({
           habit_id: habit.id, user_id: userId, date: today,
-        });
+        }, { onConflict: 'habit_id,date' });
+        if (error) throw error;
         await db2.habits()
           .update({ streak: habit.streak + 1 })
-          .eq('id', habit.id);
+          .eq('id', habit.id)
+          .throwOnError();
       }
       loadHabits();
-    } catch { loadHabits(); /* revertir desde servidor */ }
+    } catch {
+      showBanner('error', 'No se guardó. Revisa tu conexión e inténtalo otra vez.');
+      setHabits((prev) => prev.map((h) => (h.id === habit.id ? habit : h)));
+    }
   };
 
   // ── Recordatorio con deep-link (WS-7): agenda/cancela la notificación ────────

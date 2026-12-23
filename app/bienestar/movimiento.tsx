@@ -10,7 +10,9 @@ import SafetyWarning from '@/components/SafetyWarning';
 import { palette, radii, spacing, typography } from '@/constants/theme';
 import { MOVEMENT_PRACTICES, type MovementPractice } from '@/data/movement';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { useSalirGuarda } from '@/hooks/use-practica-medida';
 import { usePracticeClock } from '@/hooks/use-practice-clock';
+import { fueCompleta } from '@/lib/practicaLogic';
 import { phaseAt } from '@/lib/practiceClock';
 import { useWellnessStore } from '@/store/wellnessStore';
 import { analytics } from '@/lib/analytics';
@@ -47,6 +49,7 @@ function MovementPlayer({
   // Reloj por hora real (lib/practiceClock): no se atrasa con la pantalla bloqueada.
   const { elapsed, running, start: clockStart, stop: clockStop } = usePracticeClock();
   const [done, setDone] = useState(false);
+  useSalirGuarda(practice.title);
   const durations = practice.phases.map((p) => p.duration);
   const ph = phaseAt(durations, elapsed);
   const phaseIdx = ph.index;
@@ -56,7 +59,7 @@ function MovementPlayer({
     const secs = clockStop();
     setDone(true);
     haptic('success');
-    storeStop();
+    storeStop({ seconds: secs, completed: true });
     onComplete(secs);
   }, [onComplete, storeStop, clockStop]);
 
@@ -64,7 +67,7 @@ function MovementPlayer({
     setDone(false);
     clockStart();
     haptic('medium');
-    storeStart({ type: 'movement', sessionName: practice.title, targetSeconds: totalSeconds });
+    storeStart({ type: 'movement', sessionName: practice.title, targetSeconds: totalSeconds, metadata: { practiceId: practice.id, category: practice.category } });
   }, [practice, totalSeconds, storeStart, clockStart]);
 
   useEffect(() => {
@@ -80,8 +83,8 @@ function MovementPlayer({
   }, [phaseIdx, running]);
 
   const handleStop = useCallback(() => {
-    storeStop();
-    clockStop();
+    // Parar antes también queda guardado, con el tiempo que hizo.
+    storeStop({ seconds: clockStop() });
     setDone(false);
   }, [storeStop, clockStop]);
 
@@ -143,28 +146,21 @@ function MovementPlayer({
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function MovimientoScreen() {
-  const { saveWellnessSession, state } = useLifeFlow();
+  const { state } = useLifeFlow();
   const [active, setActive] = useState<MovementPractice | null>(null);
 
   const completedIds = new Set(
     (state.wellnessSessions ?? [])
-      .filter((s) => s.type === 'movement')
+      .filter((s) => s.type === 'movement' && fueCompleta(s))
       .map((s) => s.metadata?.practiceId as string),
   );
 
   const handleComplete = useCallback(
-    async (practice: MovementPractice, secs: number) => {
-      await saveWellnessSession({
-        type: 'movement',
-        sessionName: practice.title,
-        durationSeconds: secs,
-        completedAt: new Date().toISOString(),
-        metadata: { practiceId: practice.id, category: practice.category },
-      });
+    (practice: MovementPractice, secs: number) => {
       analytics.track('movement_complete', { practice: practice.title, secs });
       haptic('success');
     },
-    [saveWellnessSession],
+    [],
   );
 
   if (active) {

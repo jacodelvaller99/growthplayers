@@ -13,10 +13,9 @@ import { Platform } from 'react-native';
 import { ACTIVE_MODULE } from '@/data/modules';
 import { LESSON_TASKS } from '@/data/tasks';
 import { supabase, db } from '@/lib/supabase';
-import { ENV } from '@/app/config/env';
 import { calcProtocolDay, computeStreak, dayKeyOf, localDateKey } from '@/lib/utils';
 import { LECTURAS_PROMEDIO } from '@/lib/protocolSnapshot';
-import { enqueueWrite, initOfflineFlush } from '@/lib/offlineQueue';
+import { conPendientes, enqueueWrite, initOfflineFlush, pendientesDe } from '@/lib/offlineQueue';
 import { checkCriticalSchema } from '@/lib/schemaHealth';
 import { resolveEntitlement } from '@/lib/subscription';
 import { isLifeFlowOnlyAccount } from '@/lib/accountScopeLogic';
@@ -25,6 +24,7 @@ import { logSilentError } from '@/lib/observability';
 import { readLocal, readLocalSync, removeLocal, writeLocal } from '@/storage/local';
 import { initRevenueCat, checkSubscription } from '@/services/revenuecat';
 import { useWellnessStore } from '@/store/wellnessStore';
+import { fueCompleta, unirPracticas } from '@/lib/practicaLogic';
 import type { CheckIn, LessonTask, LifeFlowState, MentorMessage, NorthStar, UserProfile, WellnessSession } from '@/types/lifeflow';
 import type { BodyZone } from '@/lib/bodyMapLogic';
 import { parseBodyPoints, type BodyPoint } from '@/lib/bodyPointLogic';
@@ -225,8 +225,7 @@ type LifeFlowContextValue = {
   addMentorMessages: (userMsg: MentorMessage, mentorMsg: MentorMessage) => Promise<void>;
   saveLessonTask: (lessonId: string, responses: Record<string, string>) => Promise<void>;
   markLessonComplete: (lessonId: string) => Promise<void>;
-  saveMentorMessage: (role: 'user' | 'assistant', content: string) => Promise<void>;
-  saveWellnessSession: (session: Omit<WellnessSession, 'id'>) => Promise<void>;
+  saveWellnessSession: (session: WellnessSession) => Promise<void>;
   /** Load older mentor messages from Supabase (pagination). Returns true if more exist. */
   loadMoreMentorMessages: (currentCount: number) => Promise<boolean>;
   /** GDPR: permanently delete all user data and the auth account. */
@@ -290,25 +289,36 @@ function migrateState(loaded: Partial<LifeFlowState>): LifeFlowState {
 }
 
 // ─── Load all user data from Supabase ────────────────────────────────────────
+/**
+ * null = la persona aún no tiene perfil. Si una lectura FALLA, lanza: tomar un
+ * error por «vacío» borraba de la pantalla (y del equipo) todo su historial.
+ */
 async function loadUserData(uid: string): Promise<LifeFlowState | null> {
-  const [
-    { data: profile, error: profileError },
-    { data: checkIns },
-    { data: lessonTaskRows },
-    { data: completedRows },
-    { data: mentorRows },
-    { data: wellnessRows },
-  ] = await Promise.all([
+  // La cola se lee ANTES que la base: lo que suba entretanto ya vendrá de la base.
+  const cola = await pendientesDe(uid);
+  const [perfilR, checkInsR, tareasR, leccionesR, mensajesR, practicasR] = await Promise.all([
     db.profiles().select('*').eq('user_id', uid).single(),
     db.checkins().select('*').eq('user_id', uid).order('date', { ascending: false }).limit(120),
     db.tasks().select('*').eq('user_id', uid),
     db.completed().select('*').eq('user_id', uid),
     // Los 50 MÁS RECIENTES (desc + reverse al mapear); asc+limit devolvería los 50 más viejos.
     db.messages().select('*').eq('user_id', uid).order('created_at', { ascending: false }).limit(50),
-    db.wellness().select('*').eq('user_id', uid).order('completed_at', { ascending: false }).limit(100),
+    db.wellness().select('*').eq('user_id', uid).order('completed_at', { ascending: false }).limit(500),
   ]);
+  for (const r of [perfilR, checkInsR, tareasR, leccionesR, mensajesR, practicasR]) {
+    if (r.error && r.error.code !== 'PGRST116') throw r.error; // PGRST116 = sin fila
+  }
 
-  if (profileError || !profile) return null;
+  const profile        = conPendientes(perfilR.data ? [perfilR.data] : [], cola, 'user_profiles')[0];
+  const checkIns       = conPendientes(checkInsR.data ?? [], cola, 'daily_checkins')
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const lessonTaskRows = conPendientes(tareasR.data ?? [], cola, 'lesson_tasks');
+  const completedRows  = conPendientes(leccionesR.data ?? [], cola, 'completed_lessons');
+  const mentorRows     = conPendientes(mensajesR.data ?? [], cola, 'mentor_messages')
+    .sort((a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? ''));
+  const wellnessRows   = conPendientes(practicasR.data ?? [], cola, 'wellness_sessions');
+
+  if (!profile) return null;
 
   const checkInsMapped: CheckIn[] = (checkIns ?? []).map((c) => ({
     id:         c.id,
@@ -353,7 +363,7 @@ async function loadUserData(uid: string): Promise<LifeFlowState | null> {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const wellnessSessions: WellnessSession[] = (wellnessRows ?? []).map((w: any) => ({
-    id:              w.id,
+    id:              w.client_id ?? w.id,
     type:            w.type as WellnessSession['type'],
     sessionName:     w.session_name,
     durationSeconds: w.duration_seconds,
@@ -407,6 +417,19 @@ async function loadUserData(uid: string): Promise<LifeFlowState | null> {
   return result;
 }
 
+/** Sin copia local no hay nada honesto que mostrar: se insiste hasta poder leer. */
+async function loadUserDataInsistiendo(uid: string, sigue: () => boolean): Promise<LifeFlowState | null> {
+  for (let espera = 1000; ; espera = Math.min(espera * 2, 10_000)) {
+    try {
+      return await loadUserData(uid);
+    } catch (e) {
+      logSilentError('lifeflow.cargar', e);
+      if (!sigue()) return null;
+      await new Promise((r) => setTimeout(r, espera));
+    }
+  }
+}
+
 // ─── ¿Cuenta solo de LifeFlow? (regla en lib/accountScopeLogic.ts) ───────────
 // Todas son lecturas propias permitidas por RLS. Cualquier error → false.
 async function fetchIsLifeFlowOnly(uid: string): Promise<boolean> {
@@ -454,7 +477,7 @@ async function migrateLocalToSupabase(uid: string, s: LifeFlowState) {
       identity:            s.northStar.identity,
       non_negotiables:     s.northStar.nonNegotiables,
       daily_reminder:      s.northStar.dailyReminder,
-    }, { onConflict: 'user_id' });
+    }, { onConflict: 'user_id' }).throwOnError();
   } catch (e) {
     console.warn('[Supabase migrate profile]', e);
   }
@@ -472,7 +495,7 @@ async function migrateLocalToSupabase(uid: string, s: LifeFlowState) {
           system_need: c.systemNeed,
         },
         { onConflict: 'user_id,date' },
-      );
+      ).throwOnError();
     } catch (e) {
       console.warn('[Supabase migrate checkin]', e);
     }
@@ -561,6 +584,10 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
           const remoteIsSeed = remote.mentorMessages.length === 1 && remote.mentorMessages[0]?.id === 'seed-mentor';
           const prevHasReal  = prev.mentorMessages.some((m) => m.id !== 'seed-mentor');
           if (remoteIsSeed && prevHasReal) next.mentorMessages = prev.mentorMessages;
+          next.wellnessSessions = unirPracticas(remote.wellnessSessions, prev.wellnessSessions, Date.now());
+          // Lo que la persona cambió mientras esto cargaba es más nuevo que la respuesta.
+          const conservar = <K extends keyof LifeFlowState>(k: K) => { if (prev[k] !== state[k]) next[k] = prev[k]; };
+          (['checkIns', 'completedLessons', 'completedTasks', 'mentorMessages', 'northStar', 'profile', 'protocolStartDate'] as const).forEach(conservar);
           writeLocal(STATE_KEY, next);
           return next;
         });
@@ -617,13 +644,13 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
         // and refresh all data in the background.
         if (state.onboardingCompleted) {
           if (mounted) setIsLoaded(true);
-          backgroundRefresh(uid).catch(() => {});
+          backgroundRefresh(uid).catch((e) => logSilentError('lifeflow.refrescar', e));
           return;
         }
 
         // ── PHASE 1 (no cache): run RevenueCat + data fetch in parallel ────
         const [remote] = await Promise.all([
-          loadUserData(uid),
+          loadUserDataInsistiendo(uid, () => mounted),
           (async () => {
             try {
               await initRevenueCat();
@@ -674,7 +701,7 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
 
         if (uid && uid !== uidRef.current) {
           applyUid(uid);
-          const remote = await loadUserData(uid);
+          const remote = await loadUserDataInsistiendo(uid, () => mounted && uidRef.current === uid);
           if (remote && mounted) {
             setState(remote);
             writeLocal(STATE_KEY, remote);
@@ -750,31 +777,30 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
       const uid = uidRef.current;
       if (!uid) return;
 
+      const perfil: Record<string, unknown> = {
+        user_id:             uid,
+        name:                payload.profile.name,
+        role:                payload.profile.role || null,
+        protocol_start_date: dayKeyOf(now),
+        purpose:             payload.northStar.purpose,
+        identity:            payload.northStar.identity,
+        non_negotiables:     payload.northStar.nonNegotiables,
+        daily_reminder:      payload.northStar.dailyReminder,
+      };
       try {
-        // `role` requiere la migración 20260801000000_hero_umbral.sql — la
-        // columna es nueva y el tipo generado no la conoce aún, de ahí el
-        // cast. Si la columna no existe todavía en prod, el upsert falla y
-        // cae al catch: el onboarding no se bloquea por eso.
         // El email se guarda aquí porque `user_profiles.email` solo lo escribían
         // create-user y clickup-onboarding: quien se registraba solo dejaba la
         // columna vacía, y el panel de admin no podía ni buscarlo por correo ni
         // reenviarle un enlace de contraseña. getSession lee de almacenamiento
         // local, no hace red.
         const { data: sess } = await supabase.auth.getSession();
+        if (sess.session?.user?.email) perfil.email = sess.session.user.email;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (db.profiles() as any).upsert({
-          user_id:             uid,
-          name:                payload.profile.name,
-          email:               sess.session?.user?.email ?? null,
-          role:                payload.profile.role || null,
-          protocol_start_date: dayKeyOf(now),
-          purpose:             payload.northStar.purpose,
-          identity:            payload.northStar.identity,
-          non_negotiables:     payload.northStar.nonNegotiables,
-          daily_reminder:      payload.northStar.dailyReminder,
-        }, { onConflict: 'user_id' });
+        const { error } = await (db.profiles() as any).upsert(perfil, { onConflict: 'user_id' });
+        if (error) throw error;
       } catch (e) {
-        console.warn('[Supabase] completeOnboarding:', e);
+        console.warn('[Supabase] completeOnboarding (encolado para reintento):', e);
+        await enqueueWrite({ table: 'user_profiles', payload: perfil, onConflict: 'user_id' });
       }
 
       // La historia de origen: el dolor declarado + hacia dónde va. Es la
@@ -803,9 +829,11 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
       const uid = uidRef.current;
       if (!uid) return;
       try {
-        await db.profiles().update({ name: profile.name }).eq('user_id', uid);
+        const { error } = await db.profiles().update({ name: profile.name }).eq('user_id', uid);
+        if (error) throw error;
       } catch (e) {
-        console.warn('[Supabase] updateProfile:', e);
+        console.warn('[Supabase] updateProfile (encolado para reintento):', e);
+        await enqueueWrite({ table: 'user_profiles', payload: { user_id: uid, name: profile.name }, onConflict: 'user_id' });
       }
     },
     [persist, state],
@@ -1020,7 +1048,8 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
         completed_at: completed.completedAt,
       };
       try {
-        await db.tasks().upsert(taskPayload, { onConflict: 'user_id,lesson_id' });
+        const { error } = await db.tasks().upsert(taskPayload, { onConflict: 'user_id,lesson_id' });
+        if (error) throw error;
       } catch (e) {
         console.warn('[Supabase] saveLessonTask (encolado para reintento):', e);
         await enqueueWrite({ table: 'lesson_tasks', payload: taskPayload, onConflict: 'user_id,lesson_id' });
@@ -1048,7 +1077,9 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
         completed_at: new Date().toISOString(),
       };
       try {
-        await db.completed().upsert(completedPayload, { onConflict: 'user_id,lesson_id' });
+        // supabase-js no lanza: sin leer `error`, la lección se perdía en silencio.
+        const { error } = await db.completed().upsert(completedPayload, { onConflict: 'user_id,lesson_id' });
+        if (error) throw error;
       } catch (e) {
         console.warn('[Supabase] markLessonComplete (encolado para reintento):', e);
         await enqueueWrite({ table: 'completed_lessons', payload: completedPayload, onConflict: 'user_id,lesson_id' });
@@ -1058,15 +1089,18 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
   );
 
   const saveWellnessSession = useCallback(
-    async (session: Omit<WellnessSession, 'id'>) => {
-      const id = `ws-${Date.now()}`;
-      const full: WellnessSession = { ...session, id };
-      const allSessions = [full, ...state.wellnessSessions].slice(0, 200);
-      const next: LifeFlowState = {
-        ...state,
-        wellnessSessions: allSessions,
-      };
-      await persist(next);
+    async (session: WellnessSession) => {
+      const id = session.id;
+      // Sobre el estado del momento, no el del render: una práctica termina
+      // sola y podía pisar el check-in que se acababa de guardar.
+      setState((prev) => {
+        const next: LifeFlowState = {
+          ...prev,
+          wellnessSessions: [session, ...prev.wellnessSessions.filter((s) => s.id !== id)].slice(0, 500),
+        };
+        void writeLocal(STATE_KEY, next);
+        return next;
+      });
 
       // ── Update wellness store totals ──────────────────────────────────────────
       const addedMinutes = Math.round((session.durationSeconds ?? 0) / 60);
@@ -1101,36 +1135,17 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
         breathing:  3,
         binaural:   2,
       };
-      const bonus = bonusMap[session.type] ?? 0;
+      const bonus = fueCompleta(session) ? bonusMap[session.type] ?? 0 : 0;
       if (bonus > 0 && uid) {
         try {
           // Fetch current score and add bonus (capped at 1000)
           const { data: profile } = await db.profiles().select('sovereign_score').eq('user_id', uid).single();
           const currentScore = (profile?.sovereign_score ?? 0) as number;
           const newScore = Math.min(1000, currentScore + bonus);
-          await db.profiles().update({ sovereign_score: newScore }).eq('user_id', uid);
+          await db.profiles().update({ sovereign_score: newScore }).eq('user_id', uid).throwOnError();
         } catch (e) {
           console.warn('[Supabase] wellness bonus:', e);
         }
-      }
-    },
-    [persist, state],
-  );
-
-  const saveMentorMessage = useCallback(
-    async (role: 'user' | 'assistant', content: string) => {
-      if (ENV.isDev) return;
-      const uid = uidRef.current;
-      if (!uid) return;
-      try {
-        await db.messages().insert({
-          user_id:        uid,
-          role,
-          content,
-          module_context: ACTIVE_MODULE.title,
-        });
-      } catch (e) {
-        console.warn('[Supabase] saveMentorMessage:', e);
       }
     },
     [],
@@ -1302,7 +1317,6 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
         addMentorMessages,
         saveLessonTask,
         markLessonComplete,
-        saveMentorMessage,
         saveWellnessSession,
         loadMoreMentorMessages,
         deleteAccount,

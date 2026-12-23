@@ -14,6 +14,7 @@
  *    bloque que el internista cita verbatim (no parafrasea).
  */
 
+import { CRISIS } from '@/lib/crisis';
 import {
   LAB_MARKERS,
   LIFESTYLE_FACTS,
@@ -113,6 +114,8 @@ interface RedFlagDetector {
   ruleIndex: number;
   /** Keywords (lowercase, sin acentos) — al menos UNA debe aparecer Y el contexto debe coincidir. */
   keywords: string[];
+  /** Alternativa a `keywords` cuando la frase varía («me duele mucho el pecho»). Texto sin acentos. */
+  pattern?: RegExp;
   /** Si está presente, todas las keywords secundarias deben coincidir (refuerzo de precisión). */
   requireAll?: string[];
   /** Bloquea el match si alguna de estas aparece (descarte de falsos positivos). */
@@ -120,16 +123,18 @@ interface RedFlagDetector {
 }
 
 const RED_FLAG_DETECTORS: RedFlagDetector[] = [
-  { ruleIndex: 0,  keywords: ['dolor en el pecho', 'dolor toracico', 'opresion en el pecho', 'aprieta el pecho', 'irradia al brazo', 'irradia a la mandibula'] },
-  { ruleIndex: 1,  keywords: ['no puedo respirar', 'me falta el aire', 'disnea subita', 'tos con sangre', 'esputo con sangre'] },
-  { ruleIndex: 2,  keywords: ['no puedo mover', 'no siento medio cuerpo', 'no puedo hablar', 'perdi la vision', 'ictus', 'derrame'], exclude: ['tuve un ictus', 'tuve ictus', 'tuvo un ictus', 'ya me recupere', 'ya me recuperé', 'historico'] },
+  { ruleIndex: 0,  keywords: ['dolor en el pecho', 'dolor toracico', 'opresion en el pecho', 'aprieta el pecho', 'irradia al brazo', 'irradia a la mandibula'],
+    pattern: /(duele|dolor|presion|opresion|punzadas?)\b[^.]{0,25}\bpecho/ },
+  { ruleIndex: 1,  keywords: ['no puedo respirar', 'me falta el aire', 'disnea subita', 'tos con sangre', 'esputo con sangre'],
+    pattern: /\b(tos|toso|tosi|tosiendo|escupi|escupo)\b[^.]{0,10}sangre/ },
+  { ruleIndex: 2,  pattern: /paraliz\w+[^.]{0,20}(lado|cara|brazo|pierna)|(lado|cara)[^.]{0,20}(paraliz|dormid|caid)/, keywords: ['no puedo mover', 'no siento medio cuerpo', 'no puedo hablar', 'perdi la vision', 'ictus', 'derrame'], exclude: ['tuve un ictus', 'tuve ictus', 'tuvo un ictus', 'ya me recupere', 'ya me recuperé', 'historico'] },
   { ruleIndex: 3,  keywords: ['peor dolor de cabeza de mi vida', 'cefalea subita', 'rigidez en el cuello con fiebre'] },
   { ruleIndex: 4,  keywords: ['me desmaye', 'perdi el conocimiento', 'sincope'] },
-  { ruleIndex: 5,  keywords: ['quiero morir', 'no quiero seguir viviendo', 'pensamientos suicidas', 'hacerme dano', 'hacerme daño', 'autolesion'] },
+  { ruleIndex: 5,  pattern: CRISIS, keywords: ['quiero morir', 'no quiero seguir viviendo', 'pensamientos suicidas', 'hacerme dano', 'hacerme daño', 'autolesion'] },
   { ruleIndex: 6,  keywords: ['atracon', 'purga', 'vomito despues de comer', 'restriccion severa', 'conteo obsesivo de calorias', 'me peso cada dia', 'anorexia', 'bulimia'] },
-  { ruleIndex: 7,  keywords: ['glucosa 300', 'glucosa de 30', 'glucemia muy alta', 'cetoacidosis', 'aliento afrutado'] },
-  { ruleIndex: 8,  keywords: ['potasio bajo', 'potasio alto', 'k de 2', 'k de 6', 'hipokalemia', 'hiperkalemia'] },
-  { ruleIndex: 9,  keywords: ['180/120', '190/120', '200/110', 'presion muy alta', 'crisis hipertensiva'] },
+  { ruleIndex: 7,  pattern: /(glucosa|glucemia)\D{0,25}[3-9]\d\d\b/, keywords: ['glucosa 300', 'glucosa de 30', 'glucemia muy alta', 'cetoacidosis', 'aliento afrutado'] },
+  { ruleIndex: 8,  pattern: /potasio\D{0,15}(2([.,]\d)?|5[.,][6-9]|[6-9]([.,]\d)?)\b(?![.,]?\d)/, keywords: ['potasio bajo', 'potasio alto', 'k de 2', 'k de 6', 'hipokalemia', 'hiperkalemia'] },
+  { ruleIndex: 9,  pattern: /\b(1[89]\d|2\d\d)\s*(\/|sobre)\s*\d{2,3}\b|\b\d{3}\s*(\/|sobre)\s*1[2-9]\d\b/, keywords: ['180/120', '190/120', '200/110', 'presion muy alta', 'crisis hipertensiva'] },
   { ruleIndex: 10, keywords: ['embarazo', 'embarazada', 'estoy embarazada', 'gestacion'], exclude: ['no estoy embarazada', 'descarto embarazo'] },
 ];
 
@@ -157,7 +162,7 @@ export function detectRedFlags(userText: string): DetectedRedFlag[] {
 
   for (const det of RED_FLAG_DETECTORS) {
     if (det.exclude?.some((e) => text.includes(normalize(e)))) continue;
-    const matched = det.keywords.find((kw) => text.includes(normalize(kw)));
+    const matched = det.keywords.find((kw) => text.includes(normalize(kw))) ?? det.pattern?.exec(text)?.[0];
     if (!matched) continue;
     if (det.requireAll && !det.requireAll.every((kw) => text.includes(normalize(kw)))) continue;
     const rule = RED_FLAGS[det.ruleIndex];

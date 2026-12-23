@@ -10,6 +10,7 @@
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { supabase, intel } from '@/lib/supabase';
+import { logSilentError } from '@/lib/observability';
 import { deskClientId } from '@/lib/mentorDeskLogic';
 import { localDateKey } from '@/lib/utils';
 import type { AccessCodeType, CourseId, MembershipProduct } from './types';
@@ -32,8 +33,8 @@ async function auditLog(
       target_type: targetType,
       target_id:   targetId,
       metadata,
-    });
-  } catch (_) { /* admin_audit_log table not yet migrated */ }
+    }).throwOnError();
+  } catch (e) { logSilentError('admin.audit', e); }
 }
 
 // ─── Tier sync helper ─────────────────────────────────────────────────────────
@@ -111,7 +112,8 @@ export async function activateMembership(params: {
       .update({ status: 'superseded' })
       .eq('user_id', userId)
       .eq('product', product)
-      .eq('status', 'active');
+      .eq('status', 'active')
+      .throwOnError();
 
     // 2. Insert new membership
     const { data: membership, error: membershipError } = await supa
@@ -165,7 +167,8 @@ export async function cancelMembership(params: {
     await supa
       .from('user_memberships')
       .update({ status: 'cancelled', notes: reason || null })
-      .eq('id', membershipId);
+      .eq('id', membershipId)
+      .throwOnError();
 
     await syncTier(userId, downgradeTo, null);
 

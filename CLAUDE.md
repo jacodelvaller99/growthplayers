@@ -22,7 +22,7 @@ npx tsc --noEmit        # TypeScript check (no build output)
 # Quality gates
 npm run typecheck       # tsc --noEmit — debe salir 0
 
-# Tests — suite real en __tests__/unit/ (1.428 tests, 160 suites):
+# Tests — suite real en __tests__/unit/ (1.492 tests, 164 suites):
 #   utils · mentorship · themeColors (paridad dark/light + cv) · moderation (filtro UGC)
 #   mentor (fallback + honestidad/crisis) · sse · memory · mentorExecution · biometric
 #   confrontationLogic · wearablesNative · observability (logSilentError) · subscription (resolveEntitlement)
@@ -117,6 +117,12 @@ Desktop (web ≥1200px): `BarraSuperior` (HOY · NORMAN · PROGRESO · YO + busc
 - **Entradas animadas: usar `components/Aparece.tsx`, no `entering` directo.** En web, `entering` de reanimated oculta el contenido hasta que arranca la animación, y si la pantalla se redibuja justo entonces se queda en negro.
 - **El día es el local**: `localDateKey`/`dayKeyOf` de `lib/utils.ts`. Nunca `toISOString().slice(0, 10)`: en Colombia, después de las 7 p. m. da el día siguiente.
 - Cuenta y preferencias viven en `app/perfil/ajustes.tsx`.
+
+**Todo con reloj, todo se guarda (2026-12-22).** Una práctica solo habla con `store/wellnessStore` (`startSession`/`stopSession({ seconds, completed })`); **el único que guarda es `components/RegistroPracticas.tsx`**, en la raíz, también si la persona paró a la mitad (`metadata.completed: false`) o si la app se cerró (copia local cada 10 s). Ninguna pantalla llama a `saveWellnessSession`. Práctica nueva sin reproductor → `usePracticaMedida`. El tiempo por área (`components/MiTiempo.tsx`, `lib/tiempoLogic.ts`) sale de las prácticas + `user_events.screen_leave`; no hay tabla nueva. supabase-js **no lanza**: leer siempre `{ error }`.
+
+**Guardar de verdad (2026-12-22).** La migración `20261222010000_app_db_contract.sql` (aplicada) alineó la base con lo que la app escribe. Reglas: toda escritura lee `{ error }` o termina en `.throwOnError()`; una lectura fallida **nunca** es «vacío» (`loadUserData` lanza, y al abrir no se pisa lo local); lo pendiente en `lib/offlineQueue.ts` se sigue viendo (`conPendientes`) y sube solo: al volver a la app, al volver la red y cada minuto. `profiles.expo_push_token` falta **a propósito**: crearla haría que el cron empiece a notificar a clientes.
+
+**Guiones de la sesión del lunes:** `data/fabrica.ts` → `TEMAS_LUNES[].guion`, palabra por palabra.
 
 ### Global State — `useLifeFlow` hook
 

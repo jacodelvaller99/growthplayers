@@ -124,8 +124,11 @@ function InternistaScreenInner() {
 
   const send = useCallback(async (text = input) => {
     const clean = text.trim();
-    if (!clean || streaming) return;
+    // El ref y no solo el estado: con doble toque el segundo llega antes del redibujado.
+    if (!clean || streaming || abortRef.current) return;
     if (!userId) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setInput('');
     const userTurn: InternistTurn = { role: 'user', text: clean };
     const history = [...turns, userTurn];
@@ -135,8 +138,6 @@ function InternistaScreenInner() {
     scrollDown();
     void persistInternistTurn(userId, 'user', clean);
 
-    const controller = new AbortController();
-    abortRef.current = controller;
     let full = '';
     let lastRedFlags: Awaited<ReturnType<typeof streamInternistResponse>>['redFlags'] = [];
     let forbidden: string[] | undefined;

@@ -174,7 +174,7 @@ export default function OnboardingScreen() {
           },
           terms_accepted_at: now,
           ml_consent: mlConsent,
-        }).eq('id', userId);
+        }).eq('id', userId).throwOnError();
       } catch (e) {
         // No bloquear el onboarding si la escritura falla (se re-confirma al completar),
         // pero SÍ dejar rastro: esto es evidencia de consentimiento RGPD, no ruido.

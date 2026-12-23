@@ -20,7 +20,9 @@ import { EVIDENCE, EVIDENCE_GRADE_LABEL } from '@/data/wellnessEvidence';
 import { createMeditationAudio } from '@/lib/binaural';
 import { createNarrationPlayer, type NarrationHandle } from '@/lib/narrationPlayer';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { useSalirGuarda } from '@/hooks/use-practica-medida';
 import { usePracticeClock } from '@/hooks/use-practice-clock';
+import { fueCompleta } from '@/lib/practicaLogic';
 import { mmss, phaseAt } from '@/lib/practiceClock';
 import { useWellnessStore } from '@/store/wellnessStore';
 import { analytics } from '@/lib/analytics';
@@ -113,6 +115,10 @@ function MeditationPlayer({
   // Una sesión narrada puede terminar su guion antes de que el reloj visual
   // llegue a cero — sin este guard, `finishSession` correría dos veces.
   const finishedRef = useRef(false);
+  useSalirGuarda(session.title, () => {
+    (audioRef as any).current?.stop();
+    narrationRef.current?.stop();
+  });
 
   /**
    * Cierra la sesión — llamada tanto por el reloj visual (llega a cero) como
@@ -124,7 +130,7 @@ function MeditationPlayer({
     const secs = clockStop();
     setDone(true);
     haptic('success');
-    storeStop();
+    storeStop({ seconds: secs, completed: true });
     (audioRef as any).current?.bell();
     narrationRef.current?.stop();
     setTimeout(() => {
@@ -161,7 +167,7 @@ function MeditationPlayer({
     }
 
     // Wire to global wellness store so mini player appears
-    storeStart({ type: 'meditation', sessionName: session.title, targetSeconds: totalSeconds });
+    storeStart({ type: 'meditation', sessionName: session.title, targetSeconds: totalSeconds, metadata: { sessionId: session.id, category: session.category } });
   }, [totalSeconds, session, storeStart, finishSession, clockStart]);
 
   // El reloj llega a cero → cierra. Mini player al segundo entero.
@@ -182,8 +188,8 @@ function MeditationPlayer({
     (audioRef as any).current?.stop();
     narrationRef.current?.stop();
     narrationRef.current = null;
-    storeStop();
-    clockStop();
+    // Parar antes también queda guardado, con el tiempo que hizo.
+    storeStop({ seconds: clockStop() });
     setNarratedIdx(0);
   }, [storeStop, clockStop]);
 
@@ -278,7 +284,7 @@ function MeditationPlayer({
 
 export default function MeditacionScreen() {
   const { focus: focusParam } = useLocalSearchParams<{ focus?: string | string[] }>();
-  const { saveWellnessSession, state, todayCheckIn } = useLifeFlow();
+  const { state, todayCheckIn } = useLifeFlow();
   // Si la presión de HOY viene alta, la pantalla lo dice con el dato — en la
   // escala que la persona respondió (1–5; se guarda ×2) y con su palabra.
   const stressReading = todayCheckIn?.stress ?? null;
@@ -294,23 +300,16 @@ export default function MeditacionScreen() {
 
   const completedIds = new Set(
     (state.wellnessSessions ?? [])
-      .filter((s) => s.type === 'meditation')
+      .filter((s) => s.type === 'meditation' && fueCompleta(s))
       .map((s) => s.metadata?.sessionId as string),
   );
 
   const handleComplete = useCallback(
-    async (session: MeditationSession, secs: number) => {
-      await saveWellnessSession({
-        type: 'meditation',
-        sessionName: session.title,
-        durationSeconds: secs,
-        completedAt: new Date().toISOString(),
-        metadata: { sessionId: session.id, category: session.category },
-      });
+    (session: MeditationSession, secs: number) => {
       analytics.meditationComplete(session.title, secs);
       haptic('success');
     },
-    [saveWellnessSession],
+    [],
   );
 
   if (active) {

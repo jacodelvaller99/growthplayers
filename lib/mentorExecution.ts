@@ -299,17 +299,17 @@ export async function computeAndPersistScores(userId: string, tasks?: MentorTask
       await mex.scores().upsert(
         { user_id: userId, ...scores, drivers: scores.drivers, updated_at: new Date().toISOString() },
         { onConflict: 'user_id' },
-      );
-    } catch { /* noop */ }
+      ).throwOnError();
+    } catch (e) { logSilentError('execution.scores', e); }
 
     // Regenerar cola: cerrar las abiertas y reinsertar las vigentes.
     const interventions = buildInterventions(scores, t);
     try {
-      await mex.interventions().delete().eq('user_id', userId).is('resolved_at', null);
+      await mex.interventions().delete().eq('user_id', userId).is('resolved_at', null).throwOnError();
       if (interventions.length) {
-        await mex.interventions().insert(interventions.map((i) => ({ user_id: userId, ...i })));
+        await mex.interventions().insert(interventions.map((i) => ({ user_id: userId, ...i }))).throwOnError();
       }
-    } catch { /* noop */ }
+    } catch (e) { logSilentError('execution.interventions', e); }
 
     return scores;
   } catch {

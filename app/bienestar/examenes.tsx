@@ -103,10 +103,11 @@ export default function ExamenesScreen() {
         .eq('id', userId)
         .maybeSingle();
       const prev = (data as { consents?: Record<string, unknown> } | null)?.consents ?? {};
-      await supa
+      const { error } = await supa
         .from('profiles')
         .update({ consents: { ...prev, share_exams_with_coach: next } })
-        .eq('id', userId);
+        .eq('id', userId) as { error: unknown };
+      if (error) throw error;
     } catch (e) {
       logSilentError('examenes.toggleShare', e);
       setShare(!next); // revierte UI

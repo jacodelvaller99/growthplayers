@@ -85,6 +85,8 @@ export default function SuenoScreen() {
     engine.start({
       carrierHz: 100,
       beatHz: 2,
+      type: 'sleep',
+      metadata: { sleepId: item.id },
       sessionName: item.title,
       targetSeconds: item.minutes * 60,
       waveVolume: 0.2,

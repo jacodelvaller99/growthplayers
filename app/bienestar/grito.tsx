@@ -30,7 +30,7 @@ import { useScreen } from '@/components/polaris';
 import SafetyWarning from '@/components/SafetyWarning';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { usePracticeClock } from '@/hooks/use-practice-clock';
-import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { usePracticaMedida } from '@/hooks/use-practica-medida';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { Fuentes } from '@/components/Fuentes';
 
@@ -112,14 +112,13 @@ export default function GritoScreen() {
   const sc = useScreen();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { saveWellnessSession } = useLifeFlow();
+  const { start: medir, stop: guardar } = usePracticaMedida('breathing', 'Grito de Liberación');
 
   const [phase, setPhase] = useState<Phase>(0);
   const [modality, setModality] = useState<Modality | null>(null);
   // Reloj por hora real (lib/practiceClock): la cuenta no se atrasa con la pantalla bloqueada.
   const { elapsed, running, start: clockStart, stop: clockStop } = usePracticeClock();
   const activationSecs = Math.max(0, Math.ceil(ACTIVATION_SECS - elapsed));
-  const [startedAt, setStartedAt] = useState<number>(0);
 
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const reducedMotion = useReducedMotion();
@@ -151,11 +150,11 @@ export default function GritoScreen() {
   }, [phase, running, elapsed, clockStop]);
 
   const startActivation = useCallback(() => {
-    setStartedAt(Date.now());
+    medir();
     clockStart();
     setPhase(1);
     haptic('light');
-  }, [clockStart]);
+  }, [clockStart, medir]);
 
   const skipToExecution = useCallback(() => {
     clockStop();
@@ -168,12 +167,11 @@ export default function GritoScreen() {
     haptic('light');
   }, []);
 
-  const finish = useCallback(async () => {
-    const secs = Math.round((Date.now() - (startedAt || Date.now())) / 1000);
-    await saveWellnessSession({ type: 'breathing', sessionName: 'Grito de Liberación', durationSeconds: Math.max(secs, 1), completedAt: new Date().toISOString() });
+  const finish = useCallback(() => {
+    guardar(true);
     haptic('success');
     setPhase(4);
-  }, [saveWellnessSession, startedAt]);
+  }, [guardar]);
 
   // Shared header
   const Header = (

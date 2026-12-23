@@ -5,7 +5,7 @@
  * verifica render sin throw. NO ejercita los guardrails de IA (viven en
  * lib/mentor.ts) — solo que la UI monta.
  */
-import { render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
 import { setAiConsentGranted } from '@/lib/aiConsent';
 
@@ -109,5 +109,24 @@ describe('MentorScreen — render smoke', () => {
       { id: 'm1', role: 'mentor', text: 'Hola, ¿en qué trabajamos?', createdAt: '2026-07-01T00:00:01Z' },
     ];
     expect(() => render(<MentorScreen />)).not.toThrow();
+  });
+  it('doble toque: el mensaje sale una sola vez, sin reenviarle a Norman los avisos de fallo', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { streamMentorResponse } = require('@/lib/mentor');
+    streamMentorResponse.mockClear();
+    mockMessages = [
+      { id: 'u1', role: 'user', text: 'hola', createdAt: '2026-07-01T00:00:00Z' },
+      { id: 'm1', role: 'mentor', text: 'No pude completar la respuesta. Revisa tu conexión e inténtalo de nuevo.', createdAt: '2026-07-01T00:00:01Z' },
+    ];
+    const s = render(<MentorScreen />);
+    fireEvent.changeText(s.getByPlaceholderText(/Escríbele/), '¿Por dónde empiezo?');
+    const enviar = s.getByLabelText('Enviar mensaje');
+    await act(async () => {
+      enviar.props.onClick?.({ stopPropagation: () => {} });
+      enviar.props.onClick?.({ stopPropagation: () => {} });
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(streamMentorResponse).toHaveBeenCalledTimes(1);
+    expect(streamMentorResponse.mock.calls[0][2]).toEqual([{ role: 'user', text: 'hola' }]);
   });
 });

@@ -19,9 +19,6 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('@/hooks/use-lifeflow', () => ({
   useLifeFlow: () => ({ saveWellnessSession: jest.fn().mockResolvedValue(undefined) }),
 }));
-jest.mock('@/store/wellnessStore', () => ({
-  useWellnessStore: () => ({ startSession: jest.fn(), stopSession: jest.fn(), setElapsed: jest.fn() }),
-}));
 jest.mock('@/lib/analytics', () => ({ analytics: { breathingComplete: jest.fn() } }));
 jest.mock('@/components/SafetyWarning', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports

@@ -26,6 +26,7 @@
 
 import { Platform } from 'react-native';
 import { supabase } from '@/lib/supabase';
+import { logSilentError } from '@/lib/observability';
 import type { WearableDaily, WearableProvider } from '@/lib/wearables';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -330,7 +331,11 @@ export async function syncRange(
   }
 
   if (rows.length > 0) {
-    await supa.from('wearable_daily').upsert(rows, { onConflict: 'user_id,provider,date' });
+    const { error } = await supa.from('wearable_daily').upsert(rows, { onConflict: 'user_id,provider,date' });
+    if (error) {
+      logSilentError('wearablesNative.daily', error);
+      return { ok: false, reason: 'error', message: 'Leímos tu reloj, pero no se pudo guardar. Inténtalo de nuevo.' };
+    }
   }
 
   // Antes CADA sync hacía upsert con is_active:true — sincronizar después de
@@ -339,10 +344,14 @@ export async function syncRange(
   // refresca last_synced_at (y crea la fila si no existe, primera vez).
   const now = new Date().toISOString();
   if (opts.activate) {
-    await supa.from('wearable_connections').upsert(
+    const { error } = await supa.from('wearable_connections').upsert(
       { user_id: userId, provider, is_active: true, connected_at: now, last_synced_at: now },
       { onConflict: 'user_id,provider' },
     );
+    if (error) {
+      logSilentError('wearablesNative.connection', error);
+      return { ok: false, reason: 'error', message: 'No se pudo guardar la conexión. Inténtalo de nuevo.' };
+    }
   } else {
     const { data: existing } = await supa
       .from('wearable_connections')
@@ -391,9 +400,13 @@ export async function disconnectNative(): Promise<NativeResult<{ provider: Nativ
     }
   }
 
-  await supa.from('wearable_timeseries').delete().eq('user_id', userId).eq('provider', provider);
-  await supa.from('wearable_daily').delete().eq('user_id', userId).eq('provider', provider);
-  await supa.from('wearable_connections').delete().eq('user_id', userId).eq('provider', provider);
+  for (const tabla of ['wearable_timeseries', 'wearable_daily', 'wearable_connections']) {
+    const { error } = await supa.from(tabla).delete().eq('user_id', userId).eq('provider', provider);
+    if (error) {
+      logSilentError('wearablesNative.disconnect', error);
+      return { ok: false, reason: 'error', message: 'No se pudo desconectar del todo. Inténtalo de nuevo.' };
+    }
+  }
 
   return { ok: true, value: { provider } };
 }

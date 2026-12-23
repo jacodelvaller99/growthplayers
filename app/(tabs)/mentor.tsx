@@ -97,6 +97,9 @@ function raceSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 // («protocolo», «instrucción operativa»). Se reescribe al pintar para que
 // también cambie en las conversaciones ya guardadas en el dispositivo.
 const LEGACY_GREETING = 'Estoy leyendo tu protocolo. Haz check-in y te devuelvo una instrucción operativa para hoy.';
+// Avisos de fallo que antes se guardaban como si los dijera Norman: no se le reenvían.
+const LEGACY_FAILURE = 'No pude completar la respuesta. Revisa tu conexión e inténtalo de nuevo.';
+const INTERRUPTED = '\n\n(respuesta interrumpida)';
 const GREETING = 'Haz tu check-in y te digo qué hacer hoy.';
 
 function getOpeningMessage(params: {
@@ -523,7 +526,10 @@ function MentorScreenInner() {
   // ── Submit ──────────────────────────────────────────────────────────────────
   const submit = async (text = input) => {
     const clean = text.trim();
-    if (!clean || isStreaming) return;
+    // El ref y no solo el estado: con doble toque el segundo llega antes del redibujado.
+    if (!clean || isStreaming || abortRef.current) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     analytics.chatMessage(clean.length);
@@ -544,8 +550,6 @@ function MentorScreenInner() {
 
     // AbortController + timeout: permite cancelar y evita que una respuesta
     // colgada deje el chat bloqueado indefinidamente.
-    const controller = new AbortController();
-    abortRef.current = controller;
     timedOutRef.current = false;
     const timeoutId = setTimeout(() => {
       timedOutRef.current = true;
@@ -637,23 +641,26 @@ function MentorScreenInner() {
         biometricAnomaly:   intelligence.anomaly_type?.startsWith('biometric') ? intelligence.anomaly_type : null,
       };
 
-      const history = state.mentorMessages.slice(-10).map((m) => ({
-        role: m.role,
-        text: m.text,
-      }));
+      const history = state.mentorMessages
+        .filter((m) => m.text !== LEGACY_FAILURE && m.text !== '…')
+        .slice(-10)
+        .map((m) => ({ role: m.role, text: m.text.replace(INTERRUPTED, '') }));
 
       // ── Step 3: Stream response ────────────────────────────────────────────
-      await streamMentorResponse(ctx, clean, history, (delta) => {
+      const limpia = await streamMentorResponse(ctx, clean, history, (delta) => {
         fullText += delta;
         setStreamingText(fullText);
         scrollToBottom(false);
       // Con proxy configurado, si la IA falla se dice: nunca una frase fija que parezca de Norman.
       }, controller.signal, !ENV.aiProxyUrl);
+      // Se acabó el tiempo, o se detuvo sin una sola palabra: no es una respuesta.
+      if (controller.signal.aborted && (timedOutRef.current || !fullText.trim())) throw new Error('interrumpida');
+      if (limpia) fullText = limpia; // lo que se guarda va filtrado
 
       const mentorMsg: MentorMessage = {
         id:        `m-${Date.now()}`,
         role:      'mentor',
-        text:      fullText || '…',
+        text:      fullText,
         createdAt: new Date().toISOString(),
       };
 
@@ -684,24 +691,24 @@ function MentorScreenInner() {
       const aborted = controller.signal.aborted || (err as Error)?.name === 'AbortError';
       console.warn('[Mentor] streaming interrumpido:', aborted ? 'cancelado/timeout' : err);
 
-      if (aborted && !fullText.trim()) {
-        // Cancelado/timeout antes de cualquier respuesta → no perdemos lo que
+      if (!fullText.trim()) {
+        // Falló antes de cualquier respuesta → no perdemos lo que
         // escribió: devolvemos su texto al input para que pueda reenviarlo.
         setInput(clean);
         // Si fue timeout del sistema (no cancelación del usuario), se dice:
         // el silencio se lee como "se tragó mi mensaje".
         if (timedOutRef.current) {
           showToast('El mentor tardó demasiado. Tu mensaje sigue en el campo — reintenta.', 'warning');
+        } else if (!aborted) {
+          showToast('Norman no pudo responder. Tu mensaje sigue en el campo: revisa tu conexión y reintenta.', 'warning');
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         }
       } else {
-        // Error real, o cancelación con texto parcial: NO descartamos el intercambio.
-        // Guardamos el mensaje del usuario + lo que se alcanzó a generar (o un aviso).
+        // Se cortó con texto a medias: guardamos el mensaje y lo que alcanzó a decir.
         const mentorMsg: MentorMessage = {
           id:        `m-${Date.now()}`,
           role:      'mentor',
-          text:      fullText.trim()
-            ? `${fullText.trim()}${aborted ? '\n\n_(respuesta interrumpida)_' : ''}`
-            : 'No pude completar la respuesta. Revisa tu conexión e inténtalo de nuevo.',
+          text:      `${sanitizeMentorText(fullText.trim())}${INTERRUPTED}`,
           createdAt: new Date().toISOString(),
         };
         try { await addMentorMessages(userMsg, mentorMsg); } catch { /* noop */ }

@@ -17,7 +17,7 @@ import {
   type AmbienceType,
   type BinauralPreset,
 } from '@/data/wellness';
-import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { useSalirGuarda } from '@/hooks/use-practica-medida';
 import { useWellnessStore } from '@/store/wellnessStore';
 import { createBinauralAudio, type BinauralAudioHandle } from '@/lib/binaural';
 import { createNarrationPlayer, type NarrationHandle } from '@/lib/narrationPlayer';
@@ -182,6 +182,8 @@ function BinauralPlayer({
   const targetSecs  = timerMinutes * 60;
   const purpose = purposeOf(preset);
 
+  useSalirGuarda(purpose.name);
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
@@ -204,7 +206,7 @@ function BinauralPlayer({
       setRunning(false);
       setDone(true);
       haptic('success');
-      storeStop();
+      storeStop({ seconds: secs, completed: true });
       onComplete(secs);
     }
   }, [targetSecs, onComplete, storeStop, storeElapsed]);
@@ -249,6 +251,7 @@ function BinauralPlayer({
       bgVolume:      ambienceVol,
       bgTrack:       ambience,
       targetSeconds: targetSecs,
+      metadata:      { presetId: preset.id, beatHz: preset.beatHz, carrierHz: preset.carrierHz },
     });
 
     timerRef.current = setInterval(tick, 500);
@@ -408,21 +411,13 @@ function BinauralPlayer({
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 
 export default function BinauralesScreen() {
-  const { saveWellnessSession } = useLifeFlow();
   const [active, setActive] = useState<BinauralPreset | null>(null);
   const [mixerOpen, setMixerOpen] = useState(false);
 
-  const handleComplete = useCallback(async (preset: BinauralPreset, secs: number) => {
-    await saveWellnessSession({
-      type: 'binaural',
-      sessionName: purposeOf(preset).name,
-      durationSeconds: secs,
-      completedAt: new Date().toISOString(),
-      metadata: { presetId: preset.id, beatHz: preset.beatHz, carrierHz: preset.carrierHz },
-    });
+  const handleComplete = useCallback((preset: BinauralPreset, secs: number) => {
     analytics.binauralComplete(preset.label, secs);
     haptic('success');
-  }, [saveWellnessSession]);
+  }, []);
 
   if (active) {
     return (

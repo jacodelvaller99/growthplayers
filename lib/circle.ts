@@ -135,7 +135,8 @@ export async function createSpace(
     const spaceId = data.id as string;
     // El creador entra como owner. Si este insert falla, el espacio existe igual
     // (RLS UPDATE/DELETE usa created_by, no la membresía).
-    await anyDb.from('space_members').insert({ space_id: spaceId, user_id: userId, role: 'owner' });
+    const { error: ownerErr } = await anyDb.from('space_members').insert({ space_id: spaceId, user_id: userId, role: 'owner' });
+    if (ownerErr) logSilentError('circle.createSpace.owner', ownerErr);
     analytics.track('space_created', { space_id: spaceId });
     return { success: true, id: spaceId };
   } catch (e) {

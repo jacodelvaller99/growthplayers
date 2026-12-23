@@ -4,10 +4,10 @@
  */
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Share } from 'react-native';
+import { Platform, Share, View } from 'react-native';
 
 import { Boton, Lista, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
-import { PERFILES, TEMAS_LUNES, type Parte } from '@/data/fabrica';
+import { PERFILES, SI_ALGUIEN_SE_QUIEBRA, TEMAS_LUNES, type Parte } from '@/data/fabrica';
 
 type Uso = 'mentoria' | 'lunes' | 'anuncio';
 const USOS: { uso: Uso; titulo: string }[] = [
@@ -31,7 +31,10 @@ export default function FabricaScreen() {
   }
 
   const opciones: { nombre: string; detalle?: string; partes: Parte[] }[] = uso === 'lunes'
-    ? TEMAS_LUNES.map((t) => ({ nombre: t.nombre, partes: t.sesion }))
+    ? TEMAS_LUNES.map((t) => ({
+        nombre: t.nombre,
+        partes: t.guion.map((m, n): Parte => [`${n + 1}. ${m.titulo} · ${m.minutos} min`, m.decir]),
+      }))
     : PERFILES.map((p) => ({ nombre: p.nombre, detalle: p.frase, partes: uso === 'mentoria' ? p.mentoria : p.anuncio }));
   const x = i == null ? undefined : opciones[Number(i)];
 
@@ -47,9 +50,13 @@ export default function FabricaScreen() {
   }
 
   const [primera, ...resto] = x.partes;
+  const tema = uso === 'lunes' ? TEMAS_LUNES[Number(i)] : null;
   const perfil = uso === 'lunes' ? null : PERFILES[Number(i)];
   const copiar = async () => {
-    const todo = x.partes.map((p) => p.join(': ')).join('\n\n');
+    const todo = tema
+      ? [`${tema.nombre}. ${tema.idea}`, ...tema.guion.map((m, n) =>
+        `${x.partes[n]![0]}\n\n${m.decir}${m.nota ? `\n\n[Para ti, no se lee: ${m.nota}]` : ''}`)].join('\n\n\n')
+      : x.partes.map((p) => p.join(': ')).join('\n\n');
     try {
       // ponytail: en el teléfono se comparte (WhatsApp, Notas) en vez de sumar una librería de portapapeles.
       if (Platform.OS === 'web') await navigator.clipboard.writeText(todo);
@@ -63,14 +70,29 @@ export default function FabricaScreen() {
     <Paso
       key={`${uso}-${i}`}
       texto
-      titulo={primera![1]}
-      detalle={`${x.nombre}.${uso === 'anuncio' ? ' Borrador, lo aprueba el equipo.' : ''}`}>
+      titulo={tema ? tema.idea : primera![1]}
+      detalle={tema
+        ? `${tema.nombre}. ${tema.guion.reduce((a, m) => a + m.minutos, 0)} minutos, palabra por palabra. Borrador, lo aprueba el equipo.`
+        : `${x.nombre}.${uso === 'anuncio' ? ' Borrador, lo aprueba el equipo.' : ''}`}>
       <Boton
         label={Platform.OS !== 'web' ? 'COMPARTIR TODO' : copiado === 'si' ? 'COPIADO' : 'COPIAR TODO'}
         onPress={copiar}
       />
-      {copiado === 'no' && <Nota error>No se pudo copiar. Abre «Ver el resto» y selecciónalo a mano.</Nota>}
-      <Pliegue titulo="Ver el resto"><Partes partes={resto} /></Pliegue>
+      {copiado === 'no' && <Nota error>No se pudo copiar. Selecciona el texto a mano.</Nota>}
+      {tema ? (
+        <>
+          {/* El guion va abierto: es lo que se lee en la sesión. */}
+          {tema.guion.map((m, n) => (
+            <View key={m.titulo}>
+              <Partes voz partes={[x.partes[n]!]} />
+              {!!m.nota && <Nota>{`Para ti, no se lee: ${m.nota}`}</Nota>}
+            </View>
+          ))}
+          <Pliegue titulo="Si alguien se quiebra"><Partes partes={SI_ALGUIEN_SE_QUIEBRA} /></Pliegue>
+        </>
+      ) : (
+        <Pliegue titulo="Ver el resto"><Partes partes={resto} /></Pliegue>
+      )}
       {perfil && (
         <Pliegue titulo="Cómo es esta persona">
           <Partes partes={[

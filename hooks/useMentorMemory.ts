@@ -105,15 +105,27 @@ export function useMentorMemory(userId: string | null) {
   ): Promise<MentorMemory[]> => {
     if (!userId || query.trim().length < 5) return [];
 
+    // Sin búsqueda por significado (vectores caídos o memorias aún sin vector),
+    // Norman recuerda igual lo más importante.
+    const importantes = async (): Promise<MentorMemory[]> => {
+      const { data } = await intel.memories()
+        .select('id, content, memory_type, importance, created_at, metadata')
+        .eq('user_id', userId)
+        .order('importance', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      return (data ?? []) as MentorMemory[];
+    };
+
     try {
       const { data, error } = await supabase.functions.invoke('generate-embeddings', {
         body: { search_query: query, user_id: userId, limit },
       });
 
-      if (error || !data?.memories) return [];
+      if (error || !data?.memories?.length) return await importantes();
       return data.memories as MentorMemory[];
     } catch {
-      return [];
+      return importantes().catch(() => []);
     }
   }, [userId]);
 

@@ -23,6 +23,7 @@ import { ToastProvider } from '@/context/ToastContext';
 import { AppThemeProvider } from '@/hooks/use-app-theme';
 import { AppModeProvider } from '@/hooks/use-app-mode';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { RegistroPracticas } from '@/components/RegistroPracticas';
 import { HeroMoments } from '@/components/hero-moments';
 import { TourButton } from '@/components/tour/TourButton';
 import { initCrashCapture } from '@/lib/crash';
@@ -341,6 +342,7 @@ export default function RootLayout() {
               <LifeFlowProvider>
                 <ToastProvider>
                 <AnalyticsInitializer />
+                <RegistroPracticas />
                 <SmartNotificationsInitializer />
                 <OfflineBanner />
                 <PWAInstallBanner />

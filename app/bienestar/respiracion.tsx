@@ -11,7 +11,7 @@ import { Fila, Pantalla, TarjetaOro } from '@/components/pantalla';
 import SafetyWarning from '@/components/SafetyWarning';
 import { Fonts, palette, radii, spacing } from '@/constants/theme';
 import { BREATHING_TECHNIQUES, type BreathingTechnique } from '@/data/wellness';
-import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { useSalirGuarda } from '@/hooks/use-practica-medida';
 import { usePracticeClock } from '@/hooks/use-practice-clock';
 import { phaseAt } from '@/lib/practiceClock';
 import { analytics } from '@/lib/analytics';
@@ -78,7 +78,6 @@ type Mode = 'idle' | 'running' | 'paused' | 'done';
 export default function RespiracionScreen() {
   const insets = useSafeAreaInsets();
   const starColor = useDecorStarColor();
-  const { saveWellnessSession } = useLifeFlow();
   const {
     startSession: storeStart,
     stopSession: storeStop,
@@ -92,6 +91,8 @@ export default function RespiracionScreen() {
   // Reloj por hora real (lib/practiceClock): fase, cuenta y ciclos se derivan
   // del tiempo activo — no se atrasan con la pantalla bloqueada.
   const { elapsed, start: clockStart, pause: clockPause, resume: clockResume, stop: clockStop, read } = usePracticeClock();
+
+  useSalirGuarda(tech.title);
 
   const running = mode === 'running';
   const scaleAnim = useRef(new Animated.Value(1)).current;
@@ -129,7 +130,7 @@ export default function RespiracionScreen() {
     setMode('running');
     haptic('medium');
     scaleAnim.setValue(1);
-    storeStart({ type: 'breathing', sessionName: t.title, targetSeconds: minutesOf(t) * 60 });
+    storeStart({ type: 'breathing', sessionName: t.title, targetSeconds: minutesOf(t) * 60, metadata: { techniqueId: t.id } });
   }, [clockStart, scaleAnim, storeStart]);
 
   const pause = useCallback(() => {
@@ -143,33 +144,27 @@ export default function RespiracionScreen() {
     setMode('running');
   }, [clockResume]);
 
-  const finish = useCallback(async () => {
+  const finish = useCallback(() => {
     const doneCycles = phaseAt(durations, read(), true).round;
     const secs = clockStop();
     scaleAnim.stopAnimation();
     scaleAnim.setValue(1);
-    storeStop();
+    const hechos = Math.min(doneCycles, tech.cycles);
+    storeStop({ seconds: secs, completed: doneCycles >= tech.cycles, metadata: { cycles: hechos } });
     if (doneCycles > 0 && secs > 5) {
       setDoneMinutes(Math.max(1, Math.round(secs / 60)));
       setMode('done');
-      await saveWellnessSession({
-        type: 'breathing',
-        sessionName: tech.title,
-        durationSeconds: secs,
-        completedAt: new Date().toISOString(),
-        metadata: { techniqueId: tech.id, cycles: Math.min(doneCycles, tech.cycles) },
-      });
-      analytics.breathingComplete(tech.title, Math.min(doneCycles, tech.cycles), secs * 1000);
+      analytics.breathingComplete(tech.title, hechos, secs * 1000);
       haptic('success');
     } else {
       setMode('idle');
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, clockStop, saveWellnessSession, scaleAnim, storeStop, tech]);
+  }, [read, clockStop, scaleAnim, storeStop, tech]);
 
   // Al completar los ciclos de la técnica, termina sola.
   useEffect(() => {
-    if (running && cycles >= tech.cycles) void finish();
+    if (running && cycles >= tech.cycles) finish();
   }, [running, cycles, tech.cycles, finish]);
 
   // ── Final ──────────────────────────────────────────────────────────────────
@@ -186,7 +181,7 @@ export default function RespiracionScreen() {
     return (
       <View style={[s.player, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 24 }]}>
         <View style={s.playerTop}>
-          <Pressable onPress={() => void finish()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Terminar y volver">
+          <Pressable onPress={() => finish()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Terminar y volver">
             <MaterialIcons name="arrow-back" size={22} color={palette.ash} />
           </Pressable>
           <Text style={s.playerMeta}>{purpose(tech).toUpperCase()}</Text>
@@ -225,7 +220,7 @@ export default function RespiracionScreen() {
               <Pressable onPress={resume} style={[s.btn, s.btnGold]} accessibilityRole="button" accessibilityLabel="Seguir">
                 <Text style={s.btnTextGold}>SEGUIR</Text>
               </Pressable>
-              <Pressable onPress={() => void finish()} style={[s.btn, s.btnOutline]} accessibilityRole="button" accessibilityLabel="Terminar">
+              <Pressable onPress={() => finish()} style={[s.btn, s.btnOutline]} accessibilityRole="button" accessibilityLabel="Terminar">
                 <Text style={s.btnTextOutline}>TERMINAR</Text>
               </Pressable>
             </>

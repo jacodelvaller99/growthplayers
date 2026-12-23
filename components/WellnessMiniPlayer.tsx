@@ -25,6 +25,11 @@ const TYPE_ICON: Record<string, React.ComponentProps<typeof MaterialIcons>['name
   meditation:'self-improvement',
   breathing: 'air',
   movement:  'directions-walk',
+  sleep:     'bedtime',
+};
+
+const TYPE_LABEL: Record<string, string> = {
+  binaural: 'SONIDO', meditation: 'MEDITACIÓN', breathing: 'RESPIRACIÓN', movement: 'MOVIMIENTO', sleep: 'SUEÑO',
 };
 
 const TYPE_COLOR: Record<string, string> = {
@@ -32,6 +37,7 @@ const TYPE_COLOR: Record<string, string> = {
   meditation: palette.purple,
   breathing: palette.success,
   movement:  palette.info,
+  sleep:     palette.gold,
 };
 
 export function WellnessMiniPlayer() {
@@ -82,6 +88,7 @@ export function WellnessMiniPlayer() {
       meditation:'/bienestar/meditacion',
       breathing: '/bienestar/respiracion',
       movement:  '/bienestar/movimiento',
+      sleep:     '/bienestar/sueno',
     };
     const route = routes[player.type ?? ''];
     if (route) router.push(route as never);
@@ -111,7 +118,7 @@ export function WellnessMiniPlayer() {
         <View style={styles.info}>
           <Text style={styles.name} numberOfLines={1}>{player.sessionName}</Text>
           <Text style={styles.meta}>
-            {player.type?.toUpperCase()} · {
+            {TYPE_LABEL[player.type]} · {
               player.targetSeconds > 0
                 ? formatTime(remaining) + ' restante'
                 : formatTime(player.elapsedSeconds) + ' transcurrido'

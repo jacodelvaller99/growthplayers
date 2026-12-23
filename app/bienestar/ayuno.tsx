@@ -1,6 +1,6 @@
 import { Anillo } from '@/components/viva';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -13,7 +13,14 @@ import {
 } from 'react-native';
 
 import { Pantalla, TarjetaOro } from '@/components/pantalla';
+import { generateUUID } from '@/lib/analytics';
+import { ayunoEnCurso, cerrarAyuno, type AyunoFila } from '@/lib/ayunoLogic';
+import { logSilentError } from '@/lib/observability';
+import { enqueueWrite } from '@/lib/offlineQueue';
 import { db2 } from '@/lib/supabase';
+import { readLocal, removeLocal, writeLocal } from '@/storage/local';
+import { fechaLarga } from '@/lib/estrellaLogic';
+import { dayKeyOf } from '@/lib/utils';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { palette, spacing, Fonts, radii } from '@/constants/theme';
 import { Fuentes } from '@/components/Fuentes';
@@ -82,6 +89,23 @@ const BREAKING_FOOD_SUGGESTIONS = [
   'Yogur / kéfir',
 ];
 
+const CLAVE = 'ayuno:enCurso';
+
+/** Sube la fila completa; sin red queda en la cola y se reintenta sola. */
+async function subirAyuno(completa: AyunoFila) {
+  // Al empezar viajan solo los datos del inicio: si esa escritura se quedó en la
+  // cola y sale tarde, no puede reabrir un ayuno que ya se cerró.
+  const { id, user_id, type, target_hours, started_at } = completa;
+  const fila = completa.ended_at ? completa : { id, user_id, type, target_hours, started_at };
+  try {
+    const { error } = await db2.fasting().upsert(fila, { onConflict: 'id' });
+    if (error) throw error;
+  } catch (e) {
+    logSilentError('ayuno.subir', e);
+    await enqueueWrite({ table: 'fasting_sessions', payload: fila, onConflict: 'id' });
+  }
+}
+
 function formatDuration(ms: number) {
   const totalSec = Math.floor(ms / 1000);
   const h = Math.floor(totalSec / 3600);
@@ -133,8 +157,10 @@ export default function AyunoScreen() {
   const [showBreakModal, setShowBreakModal] = useState(false);
   const [breakingFood, setBreakingFood] = useState('');
   const [selectedProtocol, setSelectedProtocol] = useState<Protocol>(PROTOCOLS[0]);
-  const [startedAt, setStartedAt] = useState<Date | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  // El ayuno dura horas: vive en el dispositivo y en la nube, no en la pantalla.
+  const [fila, setFila] = useState<AyunoFila | null>(null);
+  const [hechos, setHechos] = useState<AyunoFila[]>([]);
+  const startedAt = useMemo(() => (fila ? new Date(fila.started_at) : null), [fila]);
   const [elapsed, setElapsed] = useState(0); // ms
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -145,6 +171,7 @@ export default function AyunoScreen() {
 
   useEffect(() => {
     if (startedAt) {
+      setElapsed(Date.now() - startedAt.getTime());
       timerRef.current = setInterval(() => {
         setElapsed(Date.now() - startedAt.getTime());
       }, 1000);
@@ -154,44 +181,69 @@ export default function AyunoScreen() {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [startedAt]);
 
+  // Al volver a la pantalla el ayuno sigue donde iba.
+  useEffect(() => {
+    if (!userId) return;
+    let vivo = true;
+    (async () => {
+      const local = await readLocal<AyunoFila>(CLAVE);
+      const mostrar = (f: AyunoFila | null) => {
+        if (!vivo) return;
+        setFila(f);
+        const p = f && [...PROTOCOLS, ...LONG_PROTOCOLS].find((x) => x.label === f.type);
+        if (p) setSelectedProtocol(p);
+      };
+      mostrar(ayunoEnCurso(local, null, userId));
+      const { data, error } = await db2.fasting()
+        .select('id, user_id, type, target_hours, started_at, ended_at, completed, actual_hours, breaking_food')
+        .eq('user_id', userId)
+        .order('started_at', { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      const nube = (data ?? []) as AyunoFila[];
+      // Si mientras cargaba la persona empezó o terminó uno, manda lo de ahora.
+      const ahora = await readLocal<AyunoFila>(CLAVE);
+      if (ahora?.id === local?.id) {
+        const f = ayunoEnCurso(ahora, nube, userId);
+        mostrar(f);
+        if (f) await writeLocal(CLAVE, f);
+        else if (ahora?.user_id === userId) await removeLocal(CLAVE);
+      }
+      if (vivo) setHechos((prev) => [...prev.filter((p) => !nube.some((n) => n.id === p.id)), ...nube.filter((n) => n.ended_at)]);
+    })().catch((e) => logSilentError('ayuno.cargar', e));
+    return () => { vivo = false; };
+  }, [userId]);
+
   const startFast = async () => {
     setShowDisclaimer(false);
-    const now = new Date();
-    setStartedAt(now);
-    setElapsed(0);
     if (!userId) return;
-    try {
-      const { data } = await db2.fasting().insert({
-        user_id:       userId,
-        type:          selectedProtocol.label,
-        target_hours:  selectedProtocol.targetHours,
-        started_at:    now.toISOString(),
-      }).select('id').maybeSingle();
-      if (data) setSessionId((data as any).id);
-    } catch { /* tabla puede no existir aún */ }
+    const nueva: AyunoFila = {
+      id: generateUUID(),
+      user_id: userId,
+      type: selectedProtocol.label,
+      target_hours: selectedProtocol.targetHours,
+      started_at: new Date().toISOString(),
+      ended_at: null,
+      completed: false,
+      actual_hours: null,
+      breaking_food: null,
+    };
+    setElapsed(0);
+    setFila(nueva);
+    await writeLocal(CLAVE, nueva);
+    await subirAyuno(nueva);
   };
 
   const endFast = async () => {
-    if (!startedAt) return;
-    const now = new Date();
-    const actualHours = (now.getTime() - startedAt.getTime()) / 3_600_000;
-    const food = breakingFood.trim();
-    setStartedAt(null);
+    if (!fila) return;
+    const cerrada = cerrarAyuno(fila, new Date(), breakingFood);
+    setFila(null);
     setShowBreakModal(false);
-    if (userId && sessionId) {
-      try {
-        await db2.fasting().update({
-          ended_at:      now.toISOString(),
-          completed:     actualHours >= selectedProtocol.targetHours,
-          actual_hours:  Math.round(actualHours * 10) / 10,
-          // breaking_food: alimento con que se rompió el ayuno (columna nueva, cliente sin tipar)
-          breaking_food: food || null,
-        }).eq('id', sessionId);
-      } catch { /* silencioso */ }
-    }
-    setSessionId(null);
     setElapsed(0);
     setBreakingFood('');
+    setHechos((prev) => [cerrada, ...prev]);
+    await subirAyuno(cerrada);
+    await removeLocal(CLAVE);
   };
 
   const isActive = !!startedAt;
@@ -237,6 +289,17 @@ export default function AyunoScreen() {
               ))}
             </Plegable>
           </View>
+        )}
+
+        {hechos.length > 0 && (
+          <Plegable label="Tus ayunos">
+            {hechos.slice(0, 10).map((h) => (
+              <View key={h.id} style={styles.item}>
+                <Text style={styles.itemTitle}>{fechaLarga(dayKeyOf(h.started_at))}</Text>
+                <Text style={styles.itemText}>{String(h.actual_hours ?? 0).replace('.', ',')} h de {h.target_hours} h</Text>
+              </View>
+            ))}
+          </Plegable>
         )}
 
         <Plegable label="Qué pasa en el cuerpo">

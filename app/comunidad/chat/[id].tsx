@@ -169,10 +169,10 @@ export default function ChatThreadScreen() {
     });
     try {
       if (removing) {
-        await anyDb.from('direct_message_reactions').delete().eq('message_id', messageId).eq('user_id', userId);
+        await anyDb.from('direct_message_reactions').delete().eq('message_id', messageId).eq('user_id', userId).throwOnError();
       } else {
         await anyDb.from('direct_message_reactions')
-          .upsert({ message_id: messageId, user_id: userId, emoji }, { onConflict: 'message_id,user_id' });
+          .upsert({ message_id: messageId, user_id: userId, emoji }, { onConflict: 'message_id,user_id' }).throwOnError();
       }
     } catch { loadReactions(); /* revertir desde el servidor */ }
   }, [userId, reactions, loadReactions]);
@@ -237,7 +237,8 @@ export default function ChatThreadScreen() {
       {
         text: 'Bloquear', style: 'destructive',
         onPress: async () => {
-          try { await anyDb.from('user_blocks').insert({ blocker_id: userId, blocked_id: peerId }); } catch { /* degradable */ }
+          try { await anyDb.from('user_blocks').insert({ blocker_id: userId, blocked_id: peerId }).throwOnError(); }
+          catch { setNotice('No pudimos bloquear. Inténtalo de nuevo.'); }
           checkBlocks();
         },
       },
@@ -246,7 +247,8 @@ export default function ChatThreadScreen() {
 
   const unblock = async () => {
     if (!userId || !peerId) return;
-    try { await anyDb.from('user_blocks').delete().eq('blocker_id', userId).eq('blocked_id', peerId); } catch { /* degradable */ }
+    try { await anyDb.from('user_blocks').delete().eq('blocker_id', userId).eq('blocked_id', peerId).throwOnError(); }
+    catch { setNotice('No pudimos desbloquear. Inténtalo de nuevo.'); }
     checkBlocks();
   };
 

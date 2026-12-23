@@ -5,8 +5,11 @@
  * cuando el navegador avisa que la animación arrancó. Si ese aviso se pierde
  * (la pantalla se vuelve a dibujar justo entonces) el contenido se queda
  * invisible para siempre. Aquí web usa una animación CSS: sin ella, se ve igual.
+ *
+ * Y se quita al terminar: reanimated la reinicia en cada redibujo, así que una
+ * pantalla con reloj (ayuno) se quedaba oscura, empezando a aparecer cada segundo.
  */
-import type { ComponentProps } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { Platform } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -17,11 +20,17 @@ const FUNDIDO = { animationName: { from: { opacity: 0 }, to: { opacity: 1 } }, a
 
 export function Aparece({ entering, style, ...resto }: ComponentProps<typeof Animated.View>) {
   const reducido = useReducedMotion();
+  const [entrando, setEntrando] = useState(WEB);
+  useEffect(() => {
+    if (!WEB) return;
+    const t = setTimeout(() => setEntrando(false), 280);
+    return () => clearTimeout(t);
+  }, []);
   return (
     <Animated.View
       {...resto}
       entering={WEB || reducido ? undefined : entering ?? FadeIn.duration(240)}
-      style={[WEB && !reducido && FUNDIDO, style]}
+      style={[entrando && !reducido && FUNDIDO, style]}
     />
   );
 }

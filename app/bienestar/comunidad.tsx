@@ -155,7 +155,7 @@ export default function ComunidadScreen() {
         const { data } = await anyDb.from('profiles').select('consents').eq('id', userId).single();
         const consents = { ...(data?.consents ?? {}) };
         consents.community = { version: COMMUNITY_EULA_VERSION, accepted_at: new Date().toISOString() };
-        await anyDb.from('profiles').update({ consents }).eq('id', userId);
+        await anyDb.from('profiles').update({ consents }).eq('id', userId).throwOnError();
       } catch { /* persistencia local ya cubre el gate */ }
     }
   };
@@ -308,11 +308,12 @@ export default function ComunidadScreen() {
           .delete()
           .eq('post_id', post.id)
           .eq('user_id', userId)
-          .eq('type', 'like');
+          .eq('type', 'like')
+          .throwOnError();
       } else {
         await db2.communityReactions().upsert({
           post_id: post.id, user_id: userId, type: 'like',
-        }, { onConflict: 'post_id,user_id,type' });
+        }, { onConflict: 'post_id,user_id,type' }).throwOnError();
       }
     } catch { /* revertir si falla */ loadPosts(); }
   };
@@ -367,7 +368,7 @@ export default function ComunidadScreen() {
         reporter_id: userId,
         post_id:     post.id,
         reason,
-      });
+      }).throwOnError();
       setNotice('Gracias. Tu reporte fue enviado al equipo de moderación.');
     } catch {
       setNotice('No pudimos enviar el reporte. Inténtalo de nuevo.');
@@ -387,10 +388,11 @@ export default function ComunidadScreen() {
       await anyDb.from('user_blocks').insert({
         blocker_id: userId,
         blocked_id: post.user_id,
-      });
+      }).throwOnError();
       setNotice(`Bloqueaste a ${post.author_name}. No verás más su contenido.`);
     } catch {
-      setNotice(`Bloqueaste a ${post.author_name}.`);
+      setNotice(`No pudimos bloquear a ${post.author_name}. Inténtalo de nuevo.`);
+      loadPosts();
     }
   };
 

@@ -206,7 +206,7 @@ export default function AdminComunidadScreen() {
     // Optimista: si deja de coincidir con el filtro actual, lo quitamos de la lista.
     setItems((prev) => prev.filter((r) => r.id !== item.id));
     try {
-      await anyDb.from('community_reports').update({ status }).eq('id', item.id);
+      await anyDb.from('community_reports').update({ status }).eq('id', item.id).throwOnError();
     } catch {
       load(); // revertir si falla
     }
@@ -240,15 +240,15 @@ export default function AdminComunidadScreen() {
             setBusyId(item.id);
             try {
               if (item.targetType === 'post') {
-                await anyDb.from('community_posts').delete().eq('id', item.targetId);
+                await anyDb.from('community_posts').delete().eq('id', item.targetId).throwOnError();
               } else if (item.targetType === 'comment') {
-                await anyDb.from('post_comments').delete().eq('id', item.targetId);
+                await anyDb.from('post_comments').delete().eq('id', item.targetId).throwOnError();
               } else if (item.targetType === 'event') {
-                await anyDb.from('community_events').update({ status: 'cancelled' }).eq('id', item.targetId);
+                await anyDb.from('community_events').update({ status: 'cancelled' }).eq('id', item.targetId).throwOnError();
               } else if (item.targetType === 'space') {
-                await anyDb.from('community_spaces').update({ is_archived: true }).eq('id', item.targetId);
+                await anyDb.from('community_spaces').update({ is_archived: true }).eq('id', item.targetId).throwOnError();
               }
-              await anyDb.from('community_reports').update({ status: 'actioned' }).eq('id', item.id);
+              await anyDb.from('community_reports').update({ status: 'actioned' }).eq('id', item.id).throwOnError();
               setItems((prev) => prev.filter((r) => r.id !== item.id));
             } catch {
               load();

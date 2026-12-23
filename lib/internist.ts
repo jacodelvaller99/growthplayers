@@ -371,7 +371,7 @@ export async function persistInternistTurn(
       role,
       content,
       red_flags: flags.length ? flags : null,
-    });
+    }).throwOnError();
   } catch (e) {
     logSilentError('internist.persist', e);
   }
@@ -404,22 +404,15 @@ export async function fetchInternistHistory(
 export async function fetchPatientContext(userId: string): Promise<PatientContext> {
   if (!userId) return {};
 
-  // 1. Perfil (nombre + edad/sexo si están).
+  // 1. Perfil: solo el nombre. Edad y sexo no se guardan en ninguna tabla.
   let name: string | undefined;
-  let ageYears: number | null = null;
-  let sexBiological: PatientContext['sexBiological'] = null;
   try {
     const { data } = await supa
       .from('user_profiles')
-      .select('name,age,sex_biological')
-      .eq('id', userId)
+      .select('name')
+      .eq('user_id', userId)
       .maybeSingle();
-    if (data) {
-      name = (data as { name?: string }).name;
-      ageYears = (data as { age?: number | null }).age ?? null;
-      sexBiological =
-        (data as { sex_biological?: PatientContext['sexBiological'] }).sex_biological ?? null;
-    }
+    name = (data as { name?: string } | null)?.name;
   } catch (e) {
     logSilentError('internist.profile', e);
   }
@@ -466,5 +459,5 @@ export async function fetchPatientContext(userId: string): Promise<PatientContex
     logSilentError('internist.biometric', e);
   }
 
-  return { name, ageYears, sexBiological, recentLabs, biometric };
+  return { name, recentLabs, biometric };
 }

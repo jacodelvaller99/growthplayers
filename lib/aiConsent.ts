@@ -117,7 +117,8 @@ export async function acceptAiConsent(userId: string): Promise<void> {
   try {
     const { data } = await db.from('profiles').select('consents').eq('id', userId).maybeSingle();
     const consents = { ...(data?.consents ?? {}), ai_third_party: aiConsentEntry(new Date().toISOString()) };
-    await db.from('profiles').update({ consents }).eq('id', userId);
+    const { error } = await db.from('profiles').update({ consents }).eq('id', userId);
+    if (error) throw error;
   } catch (e) {
     // El permiso ya está activo en el dispositivo; se re-escribe al próximo intento.
     logSilentError('aiConsent.persistRemote', e);

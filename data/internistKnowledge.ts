@@ -664,7 +664,7 @@ export const RED_FLAGS: RedFlagRule[] = [
     trigger: 'Dolor torácico opresivo, sobre todo si se irradia a brazo/mandíbula, con sudoración o disnea',
     rationale: 'Patrón compatible con síndrome coronario agudo. La ventana de tratamiento es de minutos.',
     severity: 'urgent',
-    action: 'Llamar a emergencias (112/911) o ir a urgencias ya. No esperar a "ver si se pasa".',
+    action: 'Llamar a emergencias (123 en Colombia; 112 o 911 en otros países) o ir a urgencias ya. No esperar a "ver si se pasa".',
     citation: 'AHA — ACLS Guidelines (2020)',
   },
   {

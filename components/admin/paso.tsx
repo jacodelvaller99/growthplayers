@@ -187,13 +187,17 @@ export function Pliegue({ titulo, children, abierto = false }: { titulo: string;
 }
 
 /** Título y texto, en orden fijo. Lo que falta dice «Por llenar»: nunca se esconde. */
-export function Partes({ partes }: { partes: readonly (readonly [string, string | null | undefined])[] }) {
+export function Partes({ partes, voz = false }: {
+  partes: readonly (readonly [string, string | null | undefined])[];
+  /** Texto para leer en voz alta: más claro, se distingue de las notas. */
+  voz?: boolean;
+}) {
   return (
     <View style={s.partes}>
       {partes.map(([k, v]) => (
         <View key={k}>
           <Text style={s.parteTitulo}>{k}</Text>
-          <Text selectable style={[s.parteTexto, !v?.trim() && s.falta]}>{v?.trim() || 'Por llenar'}</Text>
+          <Text selectable style={[s.parteTexto, voz && { color: palette.ivory }, !v?.trim() && s.falta]}>{v?.trim() || 'Por llenar'}</Text>
         </View>
       ))}
     </View>

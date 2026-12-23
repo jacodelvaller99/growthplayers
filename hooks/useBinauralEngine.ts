@@ -31,6 +31,9 @@ export interface BinauralConfig {
   carrierHz:     number;
   beatHz:        number;
   sessionName:   string;
+  /** 'sleep' desde Sueño; por defecto, sonidos. */
+  type?:         'binaural' | 'sleep';
+  metadata?:     Record<string, unknown>;
   targetSeconds: number;    // 0 = infinite
   ambience?:     AmbienceType;
   waveVolume?:   number;    // 0–1
@@ -85,7 +88,8 @@ export function useBinauralEngine() {
     }
 
     startSession({
-      type:          'binaural',
+      type:          cfg.type ?? 'binaural',
+      metadata:      cfg.metadata,
       sessionName:   cfg.sessionName,
       leftHz:        cfg.carrierHz,
       rightHz:       cfg.carrierHz + cfg.beatHz,
@@ -97,7 +101,10 @@ export function useBinauralEngine() {
 
     // Timer
     _startMs = Date.now();
+    const mia = useWellnessStore.getState().player.startedAt;
     _timer = setInterval(() => {
+      // Empezó otra práctica: este sonido y su reloj ya no mandan.
+      if (useWellnessStore.getState().player.startedAt !== mia) { stopBinauralGlobal(); return; }
       const elapsed = Math.round((Date.now() - _startMs) / 1000);
       setElapsed(elapsed);
 

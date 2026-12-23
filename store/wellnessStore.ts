@@ -4,8 +4,9 @@
  */
 import { create } from 'zustand';
 import type { AmbienceType } from '@/data/wellness';
+import type { FinDePractica } from '@/lib/practicaLogic';
 
-export type SessionType = 'binaural' | 'meditation' | 'breathing' | 'movement' | null;
+export type SessionType = 'binaural' | 'meditation' | 'breathing' | 'movement' | 'sleep' | null;
 export type SubscriptionTier = 'free' | 'premium' | 'premium_plus';
 
 // ─── Weekly activity: index 0 = Monday, 6 = Sunday ────────────────────────────
@@ -24,6 +25,9 @@ export interface WellnessPlayer {
   elapsedSeconds: number;
   targetSeconds: number;   // 0 = infinite
   minimized: boolean;
+  /** Date.now() del inicio: identifica la práctica al guardarla. */
+  startedAt: number;
+  metadata?: Record<string, unknown>;
 }
 
 export interface WellnessUser {
@@ -47,9 +51,11 @@ interface WellnessStore {
     waveVolume?: number;
     bgVolume?: number;
     targetSeconds?: number;
+    metadata?: Record<string, unknown>;
   }) => void;
 
-  stopSession: () => void;
+  /** Termina la práctica y la guarda (components/RegistroPracticas), entera o a medias. */
+  stopSession: (fin?: FinDePractica) => void;
   pauseSession: () => void;
   resumeSession: () => void;
   minimizePlayer: () => void;
@@ -74,7 +80,16 @@ const defaultPlayer: WellnessPlayer = {
   elapsedSeconds: 0,
   targetSeconds:  600,
   minimized:      false,
+  startedAt:      0,
 };
+
+// Quien guarda: uno solo, en la raíz. Ninguna pantalla guarda por su cuenta.
+type AlTerminar = (p: WellnessPlayer, fin?: FinDePractica) => void;
+let alTerminar: AlTerminar | null = null;
+export function alTerminarPractica(fn: AlTerminar): () => void {
+  alTerminar = fn;
+  return () => { if (alTerminar === fn) alTerminar = null; };
+}
 
 const defaultUser: WellnessUser = {
   subscriptionTier:    'free',
@@ -85,11 +100,13 @@ const defaultUser: WellnessUser = {
 };
 
 // ─── Store ────────────────────────────────────────────────────────────────────
-export const useWellnessStore = create<WellnessStore>((set) => ({
+export const useWellnessStore = create<WellnessStore>((set, get) => ({
   player: { ...defaultPlayer },
   user:   { ...defaultUser   },
 
-  startSession: (config) =>
+  startSession: (config) => {
+    const previa = get().player;
+    if (previa.type) alTerminar?.(previa); // empezar otra no borra la que iba
     set(() => ({
       player: {
         ...defaultPlayer,
@@ -103,11 +120,16 @@ export const useWellnessStore = create<WellnessStore>((set) => ({
         bgVolume:       config.bgVolume   ?? 0.4,
         targetSeconds:  config.targetSeconds ?? 600,
         minimized:      false,
+        startedAt:      Date.now(),
       },
-    })),
+    }));
+  },
 
-  stopSession: () =>
-    set(() => ({ player: { ...defaultPlayer } })),
+  stopSession: (fin) => {
+    const p = get().player;
+    set(() => ({ player: { ...defaultPlayer } }));
+    if (p.type) alTerminar?.(p, fin);
+  },
 
   pauseSession: () =>
     set((s) => ({ player: { ...s.player, isPaused: true, isPlaying: false } })),

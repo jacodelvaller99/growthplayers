@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { db2 } from '@/lib/supabase';
+import { logSilentError } from '@/lib/observability';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { Fila, Pantalla, TarjetaOro } from '@/components/pantalla';
 import { Fonts, palette, radii, spacing } from '@/constants/theme';
@@ -103,6 +104,7 @@ export default function NutricionScreen() {
   const [savedNutritionist, setSavedNutritionist] = useState<string | null>(null);
   const [planSaving, setPlanSaving] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
+  const [error, setError] = useState(false);
 
   // Carga el plan y el perfil ya guardados (si existen).
   useEffect(() => {
@@ -130,6 +132,7 @@ export default function NutricionScreen() {
     const name = nutritionistName.trim();
     if (!url) return;
     setPlanSaving(true);
+    setError(false);
     if (userId) {
       try {
         await db2.nutritionProfiles().upsert({
@@ -137,8 +140,13 @@ export default function NutricionScreen() {
           plan_url:          url,
           nutritionist_name: name || null,
           updated_at:        new Date().toISOString(),
-        }, { onConflict: 'user_id' });
-      } catch { /* tabla/columna puede no existir aún */ }
+        }, { onConflict: 'user_id' }).throwOnError();
+      } catch (e) {
+        logSilentError('nutricion.plan', e);
+        setPlanSaving(false);
+        setError(true);
+        return;
+      }
     }
     setSavedPlanUrl(url);
     setSavedNutritionist(name || null);
@@ -174,6 +182,7 @@ export default function NutricionScreen() {
   };
 
   const saveProfile = async () => {
+    setError(false);
     if (userId) {
       try {
         await db2.nutritionProfiles().upsert({
@@ -184,8 +193,12 @@ export default function NutricionScreen() {
           goal:         answers.goal,
           calories:     answers.calories ? parseInt(answers.calories) : null,
           updated_at:   new Date().toISOString(),
-        }, { onConflict: 'user_id' });
-      } catch { /* tabla puede no existir aún */ }
+        }, { onConflict: 'user_id' }).throwOnError();
+      } catch (e) {
+        logSilentError('nutricion.perfil', e);
+        setError(true);
+        return;
+      }
     }
     setSavedProfile({ diet: answers.dietType, calories: answers.calories ? parseInt(answers.calories) : null });
     setStep(0);
@@ -245,6 +258,7 @@ export default function NutricionScreen() {
           <Text style={[styles.seguirText, !ok && styles.seguirTextOff]}>{step === TOTAL_STEPS ? 'GUARDAR' : 'SEGUIR'}</Text>
         </Pressable>
         {!ok && <Text style={styles.hint}>Elige una opción para seguir.</Text>}
+        {error && <Text style={styles.hint} accessibilityRole="alert">No se guardó. Inténtalo de nuevo.</Text>}
       </Pantalla>
     );
   }
@@ -321,6 +335,7 @@ export default function NutricionScreen() {
                 {planSaving ? 'GUARDANDO…' : savedPlanUrl ? 'ACTUALIZAR ENLACE' : 'GUARDAR ENLACE'}
               </Text>
             </Pressable>
+            {error && <Text style={styles.hint} accessibilityRole="alert">No se guardó. Inténtalo de nuevo.</Text>}
           </View>
         )}
         <Fuentes topics={['nutricion']} />
