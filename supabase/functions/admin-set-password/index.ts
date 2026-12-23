@@ -12,6 +12,9 @@
  */
 import { adminSupabase, json, corsHeaders } from '../_shared/supabase.ts';
 
+/** Cuenta principal: la misma de guard_role_hierarchy (migración 20261223120000). */
+const OWNER_ID = '2ecdb025-0bbd-4291-8f3f-404f36f87d19';
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get('origin') ?? undefined;
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(origin) });
@@ -30,6 +33,9 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json(); } catch { return json({ error: 'Bad request' }, 400, origin); }
   const userId = body.userId ?? '';
   if (!userId) return json({ error: 'Falta el cliente.' }, 400, origin);
+  if (userId === OWNER_ID && caller.user.id !== OWNER_ID) {
+    return json({ error: 'La contraseña de la cuenta principal solo la maneja su dueño.' }, 403, origin);
+  }
 
   const { data: target } = await adminSupabase
     .from('profiles').select('is_admin, is_superadmin').eq('id', userId).single();
