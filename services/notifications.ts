@@ -4,22 +4,18 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-// ─── Mensajes rotativos — 14 mensajes para 2 semanas de variedad ─────────────
+import { preguntaDe } from '@/lib/metacognicionLogic';
+import { localDateKey } from '@/lib/utils';
+
+// ─── Mensajes rotativos ──────────────────────────────────────────────────────
 const DAILY_MESSAGES = [
-  'El guerrero no espera sentirse bien para actuar. Lee tu sistema ahora.',
-  '2 minutos de honestidad hoy valen más que 2 horas de reactividad. Check-in.',
-  'Tu energía de ayer ya es historia. ¿Cómo estás hoy, de verdad?',
-  'El protocolo opera con datos, no con suposiciones. Lee el sistema.',
-  'Antes de hablar con el mundo, habla contigo. Check-in primero.',
-  'Quien no mide, no puede mejorar. 2 minutos — ahora.',
-  'El norte que declaraste sigue ahí. ¿Tu estado de hoy lo apoya?',
-  'Sin lectura del sistema, el mentor opera a ciegas. Haz check-in.',
-  'Los que más logran no son los más motivados — son los más consistentes.',
-  'Este momento define el día. Abre el protocolo.',
-  'Estrés, energía, sueño — esos números hablan. ¿Estás escuchando?',
-  'El check-in no es rutina. Es el momento de verte sin excusas.',
-  'Un operador soberano conoce su estado antes de ejecutar. ¿Sabes el tuyo?',
-  'La consistencia no se siente heroica. Se ve en el historial. Check-in.',
+  '¿Cómo amaneciste, de verdad?',
+  'Antes de hablar con el mundo, habla contigo.',
+  'Un minuto para mirar cómo llegas al día.',
+  '¿Desde qué estado vas a decidir hoy?',
+  'Tu energía de ayer ya pasó. ¿Cómo está la de hoy?',
+  'Primero mírate. Después el teléfono.',
+  'Energía, claridad, saturación y sueño. ¿Cómo están hoy?',
 ];
 
 /** Etiqueta del recordatorio diario de check-in, para poder cancelarlo sin
@@ -45,11 +41,63 @@ export async function requestNotificationPermissions(): Promise<boolean> {
   try {
     const { status: existing } = await Notifications.getPermissionsAsync();
     if (existing === 'granted') return true;
+    // Android 13+: sin un canal creado antes, el sistema ni siquiera pregunta.
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('default', {
+        name: 'Recordatorios', importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    }
     const { status } = await Notifications.requestPermissionsAsync();
     return status === 'granted';
   } catch {
     return false;
   }
+}
+
+/** ¿Ya dio permiso? Solo mira; nunca abre la ventana del sistema. */
+export async function permisoConcedido(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try { return (await Notifications.getPermissionsAsync()).status === 'granted'; } catch { return false; }
+}
+
+// ─── La pregunta del día ─────────────────────────────────────────────────────
+// Un aviso por noche con la MISMA pregunta que muestra /bienestar/pensar (por eso
+// lleva su día en la ruta). El día va también en el identificador: volver a
+// programar reemplaza, no duplica.
+const PREGUNTA_ID = 'pregunta-';
+const DIAS_PREGUNTA = 14;
+
+export async function programarPreguntas(hora: number, respondido: string | null): Promise<void> {
+  if (Platform.OS === 'web') return;
+  const ahora = new Date();
+  for (let i = 0; i < DIAS_PREGUNTA; i += 1) {
+    const cuando = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate() + i, hora);
+    const dia = localDateKey(cuando);
+    if (cuando <= ahora || dia === respondido) {
+      // Puede quedar uno agendado a la hora anterior: también se quita.
+      await Notifications.cancelScheduledNotificationAsync(PREGUNTA_ID + dia);
+      continue;
+    }
+    await Notifications.scheduleNotificationAsync({
+      identifier: PREGUNTA_ID + dia,
+      content: { title: 'Una pregunta para hoy', body: preguntaDe(dia), sound: true, data: { route: `/bienestar/pensar?dia=${dia}` } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: cuando },
+    });
+  }
+}
+
+export async function cancelarPreguntas(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  for (const n of await Notifications.getAllScheduledNotificationsAsync()) {
+    if (n.identifier.startsWith(PREGUNTA_ID)) await Notifications.cancelScheduledNotificationAsync(n.identifier);
+  }
+}
+
+/** ¿Está agendado el check-in de la mañana? (Los hábitos y la pregunta no cuentan.) */
+export async function hayRecordatorioCheckin(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  return (await Notifications.getAllScheduledNotificationsAsync())
+    .some((n) => (n.content?.data as { kind?: string } | undefined)?.kind === CHECKIN_REMINDER_KIND);
 }
 
 // ─── Programar recordatorio diario ───────────────────────────────────────────
@@ -75,7 +123,7 @@ export async function scheduleCheckinReminder(protocolDay = 1): Promise<string |
 
     const id = await Notifications.scheduleNotificationAsync({
       content: {
-        title: 'PROTOCOLO SOBERANO',
+        title: 'Tu día',
         body,
         sound: true,
         // Sin `data` el listener de app/_layout.tsx no encontraba ni `route` ni
@@ -116,16 +164,6 @@ export async function cancelCheckinReminders(): Promise<void> {
         await Notifications.cancelScheduledNotificationAsync(n.identifier);
       }
     }
-  } catch {
-    // ignore
-  }
-}
-
-// ─── Cancelar todos los recordatorios ────────────────────────────────────────
-export async function cancelReminders(): Promise<void> {
-  if (Platform.OS === 'web') return;
-  try {
-    await Notifications.cancelAllScheduledNotificationsAsync();
   } catch {
     // ignore
   }

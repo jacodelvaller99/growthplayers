@@ -30,13 +30,14 @@ import { EstrellaDias, EstrellaValor } from '@/components/viva';
 import { armarEstrella } from '@/lib/estrellaLogic';
 import { logSilentError } from '@/lib/observability';
 import { computeStreak } from '@/lib/utils';
-import { scheduleCheckinReminder } from '@/services/notifications';
+import { requestNotificationPermissions, scheduleCheckinReminder } from '@/services/notifications';
+import { renovarAviso } from '@/hooks/use-aviso-pregunta';
 
 export default function CheckInScreen() {
   const { isDesktop } = useBreakpoint();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { todayCheckIn, saveCheckIn, state, protocolDay } = useLifeFlow();
+  const { todayCheckIn, saveCheckIn, state, protocolDay, userId } = useLifeFlow();
   const { showToast } = useToast();
 
   // Racha real para el aviso de protección (días consecutivos, no días de calendario).
@@ -62,7 +63,7 @@ export default function CheckInScreen() {
   const [milestone, setMilestone] = useState<Milestone | null>(null);
   // 'ofrecer' | 'listo' | 'oculto' — el gancho de la sesión 2. Se oculta si ya
   // hay racha (ya vuelve solo) o si el permiso no se puede pedir.
-  const [recordatorio, setRecordatorio] = useState<'ofrecer' | 'listo' | 'oculto'>(
+  const [recordatorio, setRecordatorio] = useState<'ofrecer' | 'listo' | 'conPregunta' | 'oculto'>(
     // Oculto en web: `scheduleCheckinReminder` devuelve null ahí (no hay
     // notificaciones locales en la PWA). Ofrecer un recordatorio que no puede
     // llegar y luego decir "mañana a las 7:00" sería exactamente la clase de
@@ -242,10 +243,12 @@ export default function CheckInScreen() {
 
   const activarRecordatorio = async () => {
     try {
-      const id = await scheduleCheckinReminder(protocolDay);
+      // Sin permiso el sistema agenda igual, devuelve un id y no suena nunca.
+      const id = (await requestNotificationPermissions()) ? await scheduleCheckinReminder(protocolDay) : null;
+      const conPregunta = !!id && await renovarAviso(userId);
       // `null` = no se agendó (permiso denegado o plataforma sin soporte). No
       // se confirma lo que no ocurrió.
-      setRecordatorio(id ? 'listo' : 'oculto');
+      setRecordatorio(!id ? 'oculto' : conPregunta ? 'conPregunta' : 'listo');
       if (!id) showToast('No se pudo activar el recordatorio. Puedes hacerlo en Perfil.', 'warning');
     } catch (e) {
       // Si el permiso se deniega no se miente diciendo que quedó puesto.
@@ -446,10 +449,14 @@ export default function CheckInScreen() {
               )}
               {recordatorio === 'ofrecer' && (
                 <Pressable onPress={activarRecordatorio} accessibilityRole="button" style={styles.link}>
-                  <Text style={styles.linkText}>Recuérdamelo mañana a las 7:00</Text>
+                  <Text style={styles.linkText}>Avísame cada día</Text>
                 </Pressable>
               )}
-              {recordatorio === 'listo' && <Text style={styles.listoNote}>Te lo recordamos mañana a las 7:00.</Text>}
+              {(recordatorio === 'listo' || recordatorio === 'conPregunta') && (
+                <Text style={styles.listoNote}>
+                  {recordatorio === 'listo' ? 'Listo: tu check-in a las 7:00.' : 'Listo: tu check-in a las 7:00 y una pregunta cada noche.'} Se cambia en Ajustes.
+                </Text>
+              )}
               <Pressable
                 onPress={() => setCuerpoAbierto((v) => !v)}
                 accessibilityRole="button"

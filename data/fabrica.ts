@@ -5,6 +5,8 @@
  * Reglas: patrones, nunca casos (sin nombres, ciudad ni oficio reconocible);
  * los anuncios son borradores que aprueba el equipo, sin cifras de facturación.
  */
+import { MAS_TEMAS_LUNES } from '@/data/fabricaLunes';
+
 export type Parte = readonly [titulo: string, texto: string];
 
 export interface PerfilCliente {
@@ -32,6 +34,8 @@ export interface Momento {
 export interface TemaLunes {
   nombre: string;
   idea: string;
+  /** Lo que hay que tener listo días antes. */
+  requisito?: string;
   guion: Momento[];
 }
 
@@ -54,7 +58,7 @@ export const PERFILES: PerfilCliente[] = [
       ['Gancho', 'Construiste lo que querías. ¿Cuándo fue la última vez que lo disfrutaste?'],
       ['Cuerpo', 'Hay una etapa del negocio en la que todo funciona y aun así algo no encaja. No se arregla con otra meta. Se arregla cambiando el estado desde el que decides.'],
       ['Cierre', 'Persigue el estado, no el resultado. Solo para empresarios y dueños de negocio.'],
-      ['Formato', 'Norman a cámara, 30 a 40 segundos, sin música al inicio.'],
+      ['Formato', 'Norman a cámara, 40 a 45 segundos, sin música al inicio.'],
     ],
   },
   {
@@ -116,7 +120,7 @@ export const PERFILES: PerfilCliente[] = [
       ['Gancho', 'No te faltan ideas. Te falta terminar una.'],
       ['Cuerpo', 'Llevas tiempo sabiendo que puedes más. El siguiente paso no es otra idea ni otro curso guardado. Es sostener una sola cosa hasta el final.'],
       ['Cierre', 'Empieza por El Despertar.'],
-      ['Formato', 'Carrusel de cuatro láminas. Solo para llevar a El Despertar, no a llamada.'],
+      ['Formato', 'Carrusel de seis láminas. Solo para llevar a El Despertar, no a llamada.'],
     ],
   },
 ];
@@ -504,4 +508,5 @@ Persigue el estado, no el resultado. Vayan a casa. Nos vemos el lunes.`,
       },
     ],
   },
+  ...MAS_TEMAS_LUNES,
 ];

@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { Campo, Lista, Nota, Paso } from '@/components/admin/paso';
 import { useAdminRole, useFullPanel } from '@/hooks/use-admin-role';
-import { buscarDestinos, type Destino } from '@/lib/admin/flujoLogic';
+import { DESTINO_RIESGO, DESTINOS_FABRICA } from '@/lib/admin/fabricaLogic';
+import { buscarDestinos, norm, type Destino } from '@/lib/admin/flujoLogic';
 import { fetchMentorBoard } from '@/lib/admin/queries';
 
 type Quien = 'todos' | 'admin' | 'completo';
@@ -25,7 +26,7 @@ const ITEMS: Item[] = [
   { titulo: 'Conectar mis grabaciones', claves: 'google meet gemini sesiones agenda', ruta: '/admin/conectar', quien: 'todos', aLaVista: true },
   { titulo: 'Personalizar', claves: 'tema claro oscuro color fondo apariencia', ruta: '/perfil/apariencia', quien: 'todos', aLaVista: true },
   { titulo: 'La sesión del lunes', claves: 'guion mentalidad clase', ruta: '/admin/fabrica?u=lunes', quien: 'todos' },
-  { titulo: 'Preguntas para una mentoría', claves: 'guion perfil fábrica', ruta: '/admin/fabrica?u=mentoria', quien: 'todos' },
+  { titulo: 'Preparar una mentoría', claves: 'guion perfil fábrica preguntas', ruta: '/admin/fabrica?u=mentoria', quien: 'todos' },
   { titulo: 'Un anuncio', claves: 'ads publicidad', ruta: '/admin/fabrica?u=anuncio', quien: 'todos' },
   { titulo: 'La semana', claves: 'temas brief clase resumen', ruta: '/admin/semana', quien: 'completo' },
   { titulo: 'Grabaciones', claves: 'plaud sesiones por revisar audio', ruta: '/admin/plaud', quien: 'completo' },
@@ -64,10 +65,16 @@ export default function BuscarScreen() {
       { titulo: `Mentorías de ${c.nombre}`, claves: 'sesiones notas fichas', ruta: `/admin/cliente/${c.id}?v=mentorias` },
     ]),
     ...permitidos,
+    ...DESTINOS_FABRICA,
   ], [clientes, permitidos, esAdmin]);
 
   const vacio = !q.trim();
-  const lista = vacio ? permitidos.filter((x) => x.aLaVista) : buscarDestinos(q, destinos);
+  // En una urgencia, la hoja de riesgo va primero; salvo que se esté escribiendo un nombre («Cris» está en «crisis»).
+  const hallados = buscarDestinos(q, destinos);
+  const esNombre = clientes.some((c) => norm(c.nombre).split(/\s+/).some((w) => w.startsWith(norm(q)))) ? 1 : 0;
+  const lista = vacio
+    ? permitidos.filter((x) => x.aLaVista)
+    : [...hallados.slice(0, esNombre), ...buscarDestinos(q, [DESTINO_RIESGO]), ...hallados.slice(esNombre)];
   return (
     <Paso volver={false} titulo="¿Qué necesitas?">
       <Campo

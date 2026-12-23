@@ -15,7 +15,12 @@ import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { useStaffRole } from '@/hooks/useIsAdmin';
 import { useSubscription } from '@/hooks/useSubscription';
 import { localDateKey } from '@/lib/utils';
-import { cancelReminders, requestNotificationPermissions, scheduleCheckinReminder } from '@/services/notifications';
+import { renovarAviso } from '@/hooks/use-aviso-pregunta';
+import { guardarAviso, leerAviso, type Aviso } from '@/lib/metacognicion';
+import { HORAS, horaEnTexto } from '@/lib/metacognicionLogic';
+import {
+  cancelCheckinReminders, hayRecordatorioCheckin, permisoConcedido, requestNotificationPermissions, scheduleCheckinReminder,
+} from '@/services/notifications';
 
 const LEGALES = [
   { route: '/legal/privacidad', label: 'PRIVACIDAD', value: 'Cómo tratamos tus datos' },
@@ -27,7 +32,7 @@ const LEGALES = [
 export default function AjustesScreen() {
   const router = useRouter();
   const {
-    state, protocolDay,
+    state, protocolDay, userId,
     updateProfile,
     resetOnboarding, clearData, signOut,
     deleteAccount, exportData,
@@ -62,12 +67,23 @@ export default function AjustesScreen() {
   // Check if notifications are already scheduled
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    import('expo-notifications').then((N) =>
-      N.getAllScheduledNotificationsAsync().then((list) =>
-        setNotificationsOn(list.length > 0),
-      ),
-    );
+    hayRecordatorioCheckin().then(setNotificationsOn).catch(() => {});
+    Promise.all([leerAviso(), permisoConcedido()])
+      .then(([a, si]) => setPregunta({ ...a, on: a.on && si })).catch(() => {});
   }, []);
+
+  // La pregunta del día: una por noche, a la hora que la persona elija.
+  const [pregunta, setPregunta] = useState<Aviso>({ on: false, hora: 20 });
+  const cambiarPregunta = async (a: Aviso) => {
+    if (a.on && !(await requestNotificationPermissions())) {
+      Alert.alert('Permisos requeridos', 'Activa las notificaciones en Configuración para recibir la pregunta.');
+      return;
+    }
+    setPregunta(a);
+    await guardarAviso(a);
+    await renovarAviso(userId);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
 
   const toggleNotifications = async (value: boolean) => {
     if (value) {
@@ -78,9 +94,12 @@ export default function AjustesScreen() {
       }
       await scheduleCheckinReminder(protocolDay);
       setNotificationsOn(true);
+      // El permiso es uno solo: con él también empieza la pregunta, y aquí se ve encendida.
+      setPregunta(await leerAviso());
+      await renovarAviso(userId);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } else {
-      await cancelReminders();
+      await cancelCheckinReminders();
       setNotificationsOn(false);
     }
   };
@@ -240,6 +259,31 @@ export default function AjustesScreen() {
             accessibilityLabel="Recordarme el check-in"
           />
         </View>
+      )}
+      {Platform.OS !== 'web' && (
+        <>
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleText}>
+              <Text style={styles.toggleTitle}>La pregunta del día</Text>
+              <Text style={styles.toggleMeta}>Una por noche, para mirar cómo piensas</Text>
+            </View>
+            <Switch
+              value={pregunta.on}
+              onValueChange={(on) => { void cambiarPregunta({ ...pregunta, on }); }}
+              trackColor={{ false: palette.charcoal, true: palette.gold }}
+              thumbColor={pregunta.on ? palette.ink : palette.ash}
+              {...SWITCH_WEB}
+              accessibilityLabel="La pregunta del día"
+            />
+          </View>
+          {pregunta.on && (
+            <Fila
+              label="HORA DE LA PREGUNTA"
+              value={horaEnTexto(pregunta.hora)}
+              onPress={() => { void cambiarPregunta({ on: true, hora: HORAS[(HORAS.indexOf(pregunta.hora as 20) + 1) % HORAS.length]! }); }}
+            />
+          )}
+        </>
       )}
       <Fila label="MI RELOJ" value="Conectar dispositivos" onPress={() => router.push('/perfil/wearables' as never)} />
       <Fila label="APARIENCIA" value="Claro u oscuro" onPress={() => router.push('/perfil/apariencia' as never)} />

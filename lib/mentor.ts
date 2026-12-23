@@ -11,7 +11,7 @@ import { ZONE_LABEL, type BodyZone } from '@/lib/bodyMapLogic';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
-export type MentorMode = 'diagnosis' | 'decision' | 'accountability' | 'reflection';
+export type MentorMode = 'diagnosis' | 'decision' | 'accountability' | 'reflection' | 'metacognition';
 
 export interface MentorContext {
   userName: string;
@@ -256,6 +256,10 @@ const MODE_BLOCKS: Record<MentorMode, { label: string; body: string }> = {
   reflection: {
     label: 'REFLEXIÓN',
     body: 'Modo lento e integrador. No hay tareas nuevas ni retos. Ayuda al operador a procesar y dar sentido a lo vivido. Devuélvele sus propias palabras como espejo. Conecta lo de hoy con su proceso. Haz preguntas de significado, no de acción. Cierra con una semilla para que siga operando en segundo plano, no con un pendiente.',
+  },
+  metacognition: {
+    label: 'CÓMO PIENSO',
+    body: 'La persona quiere ver CÓMO está pensando, no resolver el asunto. No des consejos, tareas ni retos. Ve por pasos, UNA pregunta por mensaje: 1) separa el hecho de lo que se contó sobre el hecho, usando sus palabras exactas; 2) ayúdala a notar qué dio por cierto sin comprobarlo; 3) pregúntale desde qué estado lo pensó (cansancio, prisa, miedo, calma); 4) invítala a encontrar otra lectura posible, encontrada por ella y no por ti; 5) pídele que diga qué tan segura está ahora y qué la haría cambiar de idea. No le digas qué sesgo tiene ni le pongas nombre a su mente: muéstrale su propia frase y pregunta. Si su lectura inicial se sostiene, dilo: pensar bien también es confirmar. Cierra pidiéndole que diga en una frase qué vio de su forma de pensar.',
   },
 };
 

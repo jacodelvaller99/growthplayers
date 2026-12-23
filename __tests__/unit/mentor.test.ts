@@ -162,7 +162,7 @@ describe('buildSystemPrompt — contrato de compliance (no regresionar)', () => 
 });
 
 describe('modePromptBlock — modos explícitos de Norman', () => {
-  const MODES: MentorMode[] = ['diagnosis', 'decision', 'accountability', 'reflection'];
+  const MODES: MentorMode[] = ['diagnosis', 'decision', 'accountability', 'reflection', 'metacognition'];
 
   it('devuelve vacío sin modo', () => {
     expect(modePromptBlock(undefined)).toBe('');

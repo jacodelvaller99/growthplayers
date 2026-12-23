@@ -217,13 +217,13 @@ export function JournalCard({ entries }: { entries: UserActivityBundle['journal'
         entries.slice(0, 8).map((e) => (
           <View key={e.id} style={s.journalEntry}>
             <View style={s.journalHead}>
-              <Text style={s.journalType}>{(e.entry_type ?? 'reflection').toUpperCase()}</Text>
+              <Text style={s.journalType}>{e.entry_type === 'freeform' ? 'CÓMO PIENSA' : (e.entry_type ?? 'reflection').toUpperCase()}</Text>
               {e.mood_score != null && (
                 <Text style={s.journalMood}>ánimo {e.mood_score}/10</Text>
               )}
               <Text style={s.journalDate}>{fmtTime(e.created_at)}</Text>
             </View>
-            <Text style={s.journalBody} numberOfLines={3}>{e.content}</Text>
+            <Text style={s.journalBody} numberOfLines={4}>{e.title ? `${e.title} ` : ''}{e.content}</Text>
           </View>
         ))
       )}

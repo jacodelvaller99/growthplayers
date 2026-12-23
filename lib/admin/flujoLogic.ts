@@ -93,7 +93,7 @@ export function decisionesDeHoy(i: {
     out.push({
       id: `lunes:${i.temaLunes.indice}`,
       titulo: `El lunes, ${i.temaLunes.nombre.toLowerCase()}.`,
-      detalle: 'Es lo que más se repite en las sesiones.',
+      detalle: 'Se está repitiendo en las sesiones.',
       boton: 'VER EL GUION', ruta: `/admin/fabrica?u=lunes&i=${i.temaLunes.indice}`, bastaConVer: true,
     });
   }

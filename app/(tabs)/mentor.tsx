@@ -50,6 +50,7 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useUserIntelligence } from '@/hooks/useUserIntelligence';
 import { analytics } from '@/lib/analytics';
 import { streamMentorResponse, type MentorContext, type MentorMode } from '@/lib/mentor';
+import { tomarParaNorman } from '@/lib/metacognicion';
 import { getTopConfrontationsForMentor } from '@/lib/confrontation';
 import { buildMentorMemoryContext } from '@/lib/memory';
 import { makeMinimalContext, summarizeConversation, updateProfileFromSummary } from '@/lib/memorySummarizer';
@@ -248,6 +249,7 @@ const MENTOR_MODES: { key: MentorMode; label: string }[] = [
   { key: 'decision',       label: 'Decisión' },
   { key: 'accountability', label: 'Cuentas' },
   { key: 'reflection',     label: 'Reflexión' },
+  { key: 'metacognition',  label: 'Cómo pienso' },
 ];
 
 // "Analizo en base a" — qué recibe Norman
@@ -275,7 +277,7 @@ function MentorScreenInner() {
   const sc = useScreen();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { initialPrompt } = useLocalSearchParams<{ initialPrompt?: string }>();
+  const { initialPrompt, modo } = useLocalSearchParams<{ initialPrompt?: string; modo?: string }>();
   const {
     state,
     todayCheckIn,
@@ -336,6 +338,11 @@ function MentorScreenInner() {
   const reducedMotion = useReducedMotion();
   const [input, setInput]               = useState('');
   const [mentorMode, setMentorMode]     = useState<MentorMode | null>(null);
+  // El modo que trajo «Seguirlo con Norman» dura esa visita; el que elige la persona, no se toca.
+  const modoPrestado = useRef(false);
+  useFocusEffect(useCallback(() => () => {
+    if (modoPrestado.current) { modoPrestado.current = false; setMentorMode(null); }
+  }, []));
   const [isStreaming, setIsStreaming]   = useState(false);
   // Controla la petición de streaming en curso para poder cancelarla / hacer timeout.
   const abortRef = useRef<AbortController | null>(null);
@@ -757,15 +764,20 @@ function MentorScreenInner() {
   // Depende del parámetro y no del montaje: la pestaña queda viva, y lo que se
   // mandaba con Norman ya abierto se perdía. Al enviarlo se limpia, para poder
   // mandar lo mismo otra vez.
+  // El envío usa el `submit` vigente al dispararse: con `modo`, el elegido ya cuenta.
+  const submitRef = useRef(submit);
+  useEffect(() => { submitRef.current = submit; });
   useEffect(() => {
-    if (!initialPrompt) return;
+    if (!initialPrompt && !modo) return;
+    if (modo === 'metacognition') { modoPrestado.current = true; setMentorMode('metacognition'); }
     const timer = setTimeout(() => {
-      router.setParams({ initialPrompt: undefined });
-      submit(initialPrompt);
+      router.setParams({ initialPrompt: undefined, modo: undefined });
+      const texto = initialPrompt ?? tomarParaNorman();
+      if (texto) submitRef.current(texto);
     }, 800);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialPrompt]);
+  }, [initialPrompt, modo]);
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
@@ -1013,6 +1025,7 @@ function MentorScreenInner() {
               hitSlop={6}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                modoPrestado.current = false;
                 setMentorMode(active ? null : m.key);
                 setModesOpen(false);
               }}

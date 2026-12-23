@@ -22,7 +22,7 @@ npx tsc --noEmit        # TypeScript check (no build output)
 # Quality gates
 npm run typecheck       # tsc --noEmit — debe salir 0
 
-# Tests — suite real en __tests__/unit/ (1.493 tests, 165 suites):
+# Tests — suite real en __tests__/unit/ (1.589 tests, 167 suites):
 #   utils · mentorship · themeColors (paridad dark/light + cv) · moderation (filtro UGC)
 #   mentor (fallback + honestidad/crisis) · sse · memory · mentorExecution · biometric
 #   confrontationLogic · wearablesNative · observability (logSilentError) · subscription (resolveEntitlement)
@@ -122,7 +122,11 @@ Desktop (web ≥1200px): `BarraSuperior` (HOY · NORMAN · PROGRESO · YO + busc
 
 **Guardar de verdad (2026-12-22).** La migración `20261222010000_app_db_contract.sql` (aplicada) alineó la base con lo que la app escribe. **Un `onAuthStateChange` nunca es `async` ni espera a la base**: con la sesión vencida bloqueaba a supabase-js y la app abría sin leer ni guardar nada. Reglas: toda escritura lee `{ error }` o termina en `.throwOnError()`; una lectura fallida **nunca** es «vacío» (`loadUserData` lanza, y al abrir no se pisa lo local); lo pendiente en `lib/offlineQueue.ts` se sigue viendo (`conPendientes`) y sube solo: al volver a la app, al volver la red y cada minuto. `profiles.expo_push_token` falta **a propósito**: crearla haría que el cron empiece a notificar a clientes.
 
-**Guiones de la sesión del lunes:** `data/fabrica.ts` → `TEMAS_LUNES[].guion`, palabra por palabra.
+**Fábrica (2026-12-22):** textos en `data/fabrica.ts` (perfiles, 4 temas del lunes), `fabricaLunes.ts` (los otros 8), `fabricaMentorias.ts` (10 semanas, guiones de 60 min, momentos difíciles, preguntas) y `fabricaAnuncios.ts`. `lib/admin/fabricaLogic.ts` los convierte en `HOJAS` iguales; la pantalla y Buscar salen de ahí. Toda hoja de mentoría lleva el pliegue «Si hay riesgo o violencia». Hoy nunca propone el lunes de duelo: exige avisar antes y otra persona del equipo.
+
+**Cómo piensas — metacognición (2026-12-22):** `app/bienestar/pensar.tsx` = una pregunta al día + apuesta de energía para mañana, comparada con el check-in. Vive en `journal_entries` con `entry_type:'freeform'` (sin tabla nueva). El día de la pregunta es `diaDePregunta` (antes de las 4 a. m. sigue siendo la noche anterior). Se guarda **primero en la cola y luego en la base**: no volver al upsert directo, una copia vieja pisaba la apuesta. Lo que alguien escribe de sí nunca va en la URL (`llevarANorman`). Norman tiene el modo `metacognition`.
+
+**Avisos:** son locales, del teléfono (`services/notifications.ts`): check-in 7:00, hábitos y una pregunta por noche (14 días, renovados al abrir la app con `renovarAviso`). Cada uno se cancela por lo suyo; nunca cancelar todo. El push remoto sigue apagado a propósito.
 
 ### Global State — `useLifeFlow` hook
 

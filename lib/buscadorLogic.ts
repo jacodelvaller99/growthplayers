@@ -34,6 +34,7 @@ export const DESTINOS: Destino[] = [
   { titulo: 'Medidas', detalle: 'Peso y medidas', route: '/bienestar/cuerpo', claves: 'peso medida medidas cuerpo cintura grasa bajar' },
   { titulo: 'Suplementos', detalle: 'Lo que tomas y cuándo', route: '/bienestar/suplementacion', claves: 'suplemento pastilla vitamina creatina magnesio omega' },
   { titulo: 'Exámenes', detalle: 'Guarda tus resultados', route: '/bienestar/examenes', claves: 'examen examenes subir laboratorio resultado pdf' },
+  { titulo: 'Cómo piensas', detalle: 'La pregunta de hoy', route: '/bienestar/pensar', claves: 'pensar pienso pensamiento pensamientos pregunta cabeza vueltas mente metacognicion' },
   { titulo: 'Tu calma', detalle: 'Cómo te sentiste esta semana', route: '/bienestar/consciencia', claves: 'emocion emociones sentir senti semana animo' },
   { titulo: 'Tapping', detalle: 'Golpecitos para soltar tensión', route: '/bienestar/tapping', claves: 'tapping golpecitos tension miedo emocion' },
   { titulo: 'Biblioteca', detalle: 'Audios y lecturas', route: '/bienestar/biblioteca', claves: 'libro leer lectura biblioteca' },

@@ -66,6 +66,7 @@ const GROUPS: { id: string; label: string; items: HubItem[] }[] = [
   { id: 'mente', label: 'MENTE', items: [
     fromBlock('/bienestar/diario'),
     fromBlock('/bienestar/biblioteca'),
+    { route: '/bienestar/pensar',      icon: 'psychology',     label: 'CÓMO PIENSAS', sub: 'una pregunta al día' },
     { route: '/bienestar/consciencia', icon: 'psychology-alt', label: 'TU CALMA',    sub: 'cómo te sentiste esta semana' },
     { route: '/bienestar/comunidad',   icon: 'groups',         label: 'COMUNIDAD',   sub: 'el grupo del protocolo' },
     // Complementarias: menos evidencia — al final y dichas como tal.

@@ -47,7 +47,7 @@ export default function HoyScreen() {
       esAdmin && mios.length > 0 ? mios : tablero,
       new Map(ejecucion.map((r) => [r.user_id, { attention: r.attention, overdue: r.overdue, topReason: r.topReason }])),
     );
-    const tema = topicTrend(resumenes, []).find((t) => t.count > 1 && TEMAS_LUNES.some((x) => x.nombre === t.topic));
+    const tema = topicTrend(resumenes, []).find((t) => t.count > 1 && t.topic !== 'Duelo y pérdidas' /* pide avisar antes y otra persona del equipo */ && TEMAS_LUNES.some((x) => x.nombre === t.topic));
     // Primero las sesiones que dio uno mismo; las demás, solo con el panel completo.
     const mias = grabaciones.filter((g) => g.mentor_id === userId);
     const primera = (f: typeof porUbicar) => f(mias)[0] ?? (completo ? f(grabaciones)[0] : undefined);

@@ -982,7 +982,7 @@ export interface ClientSupplementStack {
   supplements: Record<string, unknown>[] | null; is_active: boolean; created_at: string;
 }
 export interface ClientJournalEntry {
-  id: string; content: string; entry_type: string | null;
+  id: string; title?: string | null; content: string; entry_type: string | null;
   mood_score: number | null; created_at: string;
 }
 export interface ClientWellnessSession {
@@ -1046,7 +1046,7 @@ export async function fetchUserActivityBundle(userId: string): Promise<UserActiv
       (q) => q.eq('user_id', userId).order('is_active', { ascending: false }).order('created_at', { ascending: false }),
       [] as ClientSupplementStack[]),
     safeSelect<ClientJournalEntry[]>('journal_entries',
-      'id,content,entry_type,mood_score,created_at',
+      'id,title,content,entry_type,mood_score,created_at',
       (q) => q.eq('user_id', userId).order('created_at', { ascending: false }).limit(25),
       [] as ClientJournalEntry[]),
     safeSelect<ClientWellnessSession[]>('wellness_sessions',

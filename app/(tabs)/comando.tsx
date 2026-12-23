@@ -1,6 +1,6 @@
-import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMetricasDia } from '@/hooks/use-metricas-dia';
@@ -39,6 +39,8 @@ import { useJornada } from '@/hooks/use-jornada';
 import { JORNADA_LABEL } from '@/lib/jornadaLogic';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { useUserIntelligence } from '@/hooks/useUserIntelligence';
+import { ultimaRespondida } from '@/lib/metacognicion';
+import { diaDePregunta, preguntaDe } from '@/lib/metacognicionLogic';
 import { logSilentError } from '@/lib/observability';
 import { generateWeeklySessionIfNeeded } from '@/lib/weekly-session-generator';
 
@@ -143,6 +145,20 @@ export default function DashboardScreen() {
   // el log local carga: selectTurno sin jornada se comporta como siempre, así
   // que el arranque es el turno clásico y se refina al llegar el log.
   const jornada = useJornada();
+  // La pregunta del día, hasta que la responda.
+  const [pregunta, setPregunta] = useState<string | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (!userId) return;
+    const ver = () => {
+      const dia = diaDePregunta(new Date());
+      ultimaRespondida(userId).then((u) => setPregunta(u === dia ? null : preguntaDe(dia)))
+        .catch((e) => logSilentError('comando.pregunta', e));
+    };
+    ver();
+    // Volver desde segundo plano no vuelve a enfocar la pestaña.
+    const sub = AppState.addEventListener('change', (e) => { if (e === 'active') ver(); });
+    return () => sub.remove();
+  }, [userId]));
 
   // Hito de calendario al montar — SOLO cuando el estado ya hidrató: evaluar
   // con `checkIns` vacíos escribiría un snapshot de racha 0 encima del real y
@@ -415,6 +431,9 @@ export default function DashboardScreen() {
         lessonRoute={nextLessonRoute ?? `/module/${ACTIVE_MODULE.id}`}
         onGo={(route) => router.push(route as never)}
       />
+      {!!pregunta && (
+        <Fila label="LA PREGUNTA DE HOY" value={pregunta} onPress={() => router.push('/bienestar/pensar' as never)} />
+      )}
       <Fila
         label="MENTORÍA"
         value="Tu semana y tus acuerdos"

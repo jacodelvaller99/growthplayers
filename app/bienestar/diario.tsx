@@ -175,7 +175,7 @@ export default function DiarioScreen() {
       <Pantalla
         meta="BIENESTAR · MENTE"
         title={'¿Qué te llevas\nde hoy?'}
-        sub="Es privado y solo tuyo."
+        sub="Lo escribes para ti. El equipo Polaris puede leerlo para acompañarte."
         viva={isDesktop ? <Renglones palabras={text.trim() ? text.trim().split(/\s+/).length : 0} /> : undefined}>
         <View style={styles.typeRow}>
           {ENTRY_TYPES.map((t) => (

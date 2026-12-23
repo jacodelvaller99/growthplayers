@@ -12,6 +12,7 @@ import 'react-native-reanimated';
 
 import { LifeFlowProvider, useLifeFlow } from '@/hooks/use-lifeflow';
 import { useAnalytics } from '@/hooks/useAnalytics';
+import { useAvisoPregunta } from '@/hooks/use-aviso-pregunta';
 import { useSmartNotifications } from '@/hooks/use-smart-notifications';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -77,6 +78,7 @@ function AnalyticsInitializer() {
 // ─── Smart notifications initializer ─────────────────────────────────────────
 function SmartNotificationsInitializer() {
   useSmartNotifications();
+  useAvisoPregunta();
   return null;
 }
 
@@ -163,6 +165,7 @@ function MainStack() {
         <Stack.Screen name="bienestar/grito" options={{ headerShown: false }} />
         <Stack.Screen name="bienestar/tapping" options={{ headerShown: false }} />
         <Stack.Screen name="bienestar/consciencia" options={{ headerShown: false }} />
+        <Stack.Screen name="bienestar/pensar" options={{ headerShown: false }} />
         <Stack.Screen name="perfil/index" options={{ headerShown: false }} />
         <Stack.Screen name="perfil/cliente" options={{ headerShown: false }} />
         <Stack.Screen name="perfil/wearables" options={{ headerShown: false }} />

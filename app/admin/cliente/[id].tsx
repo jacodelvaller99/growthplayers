@@ -36,7 +36,8 @@ import {
   insertSummary, upsertSessionDigest, type AdminBriefing, type AdminNote, type SessionDigestRow,
 } from '@/lib/memory';
 import type { MemoryProfile, MemorySummaryRow } from '@/lib/memoryLogic';
-import { mergeAutoPlan } from '@/lib/mentorDeskLogic';
+import { SEMANAS } from '@/data/fabricaMentorias';
+import { deskWeek, mergeAutoPlan } from '@/lib/mentorDeskLogic';
 import { fetchUserExecution, updateTask, type ExecutionBundle } from '@/lib/mentorExecution';
 import { firstSessionBriefing, formatDay } from '@/lib/mentorPrepLogic';
 import { fetchTranscriptOfSession } from '@/lib/plaud';
@@ -177,6 +178,8 @@ function Preparar({ id, d, cambiar }: VistaProps) {
   const acuerdos = acuerdosDe(d);
   const abiertos = acuerdos.filter((a) => !a.hecho).slice(0, 3);
   const hechos = acuerdos.filter((a) => a.hecho).slice(0, 3);
+  // La misma semana que abre el escritorio con «Empezar la sesión».
+  const semana = deskWeek(d.detalle.created_at || d.sesiones.map((x) => x.session_date ?? x.created_at).filter(Boolean).sort()[0], d.sesiones);
   const nuevo = !d.briefing && d.resumenes.length === 0 && d.sesiones.length === 0;
   const b = d.briefing ?? (nuevo ? firstSessionBriefing(id, d.detalle.name) : null);
   const preguntas = [...(b?.challenge_points ?? []), ...(b?.open_loops ?? []), ...(b?.suggested_mentorship_topics ?? []), ...d.ejecucion.prep?.top_questions ?? []]
@@ -204,7 +207,15 @@ function Preparar({ id, d, cambiar }: VistaProps) {
         {preguntas.length > 1 && <Partes partes={[['También puedes preguntarle', preguntas.slice(1, 8).join('\n\n')]]} />}
         {error && <Nota error>La IA no respondió. Inténtalo de nuevo.</Nota>}
         <Discreto label={ocupado ? 'Preparando…' : 'Prepararlas de nuevo con la IA'} disabled={ocupado} onPress={actualizar} />
-        <Discreto label="Ver las de cada tipo de cliente" onPress={() => router.push('/admin/fabrica?u=mentoria' as never)} />
+        {d.sesiones.length === 0
+          ? <Discreto label="La primera sesión, palabra por palabra" onPress={() => router.push('/admin/fabrica?u=primera&i=0' as never)} />
+          : semana <= SEMANAS.length && (
+            <Discreto
+              label={`Guía de la semana ${semana}: ${SEMANAS[semana - 1]!.nombre.toLowerCase()}`}
+              onPress={() => router.push(`/admin/fabrica?u=semana&i=${semana - 1}` as never)}
+            />
+          )}
+        <Discreto label="Guiones y momentos difíciles" onPress={() => router.push('/admin/fabrica?u=mentoria' as never)} />
       </Pliegue>
     </Paso>
   );
@@ -464,7 +475,7 @@ function QuienEs({ id, yo, d, cambiar }: VistaProps) {
     <Paso
       titulo="Quién es."
       detalle={p?.identity_summary || 'Aún no lo conocemos bien. Se va llenando con cada sesión.'}
-      pie={<Discreto label="Ver los tipos de cliente" onPress={() => router.push('/admin/fabrica?u=mentoria' as never)} />}>
+      pie={<Discreto label="Ver los tipos de cliente" onPress={() => router.push('/admin/fabrica?u=guion' as never)} />}>
       <Partes partes={[
         ['Qué busca', p?.current_goal || p?.transformation_goal],
         ['Qué lo frena', lista(p?.recurring_blockers)],

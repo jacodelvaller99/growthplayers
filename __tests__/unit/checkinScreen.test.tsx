@@ -24,6 +24,7 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success' },
 }));
 jest.mock('@/context/ToastContext', () => ({ useToast: () => ({ showToast: jest.fn() }) }));
+jest.mock('@/hooks/use-aviso-pregunta', () => ({ renovarAviso: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ analytics: { checkinSubmit: jest.fn() } }));
 jest.mock('@/hooks/use-breakpoint', () => ({
   useBreakpoint: () => ({ isDesktop: mockIsDesktop, isMobile: !mockIsDesktop, isTablet: false }),
