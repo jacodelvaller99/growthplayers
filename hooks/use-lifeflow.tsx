@@ -693,19 +693,25 @@ export function LifeFlowProvider({ children }: { children: ReactNode }) {
     });
 
     // Listen for auth state changes (sign in / sign out from auth screen)
+    // NUNCA async ni con await: supabase espera a este aviso con el candado de la
+    // sesión tomado, y toda consulta espera ese candado. Con la sesión vencida
+    // (~1 h) los dos se esperaban para siempre: la app abría y ni leía ni guardaba.
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      (_event, session) => {
         if (!mounted) return;
         const uid = session?.user?.id ?? null;
         setIsAuthenticated(!!uid);
 
         if (uid && uid !== uidRef.current) {
           applyUid(uid);
-          const remote = await loadUserDataInsistiendo(uid, () => mounted && uidRef.current === uid);
-          if (remote && mounted) {
-            setState(remote);
-            writeLocal(STATE_KEY, remote);
-          }
+          const sigue = () => mounted && uidRef.current === uid;
+          setTimeout(() => {
+            void loadUserDataInsistiendo(uid, sigue).then((remote) => {
+              if (!remote || !sigue()) return;
+              setState(remote);
+              writeLocal(STATE_KEY, remote);
+            });
+          }, 0);
         }
         if (!uid) {
           applyUid(null);
