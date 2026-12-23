@@ -63,12 +63,13 @@ async function fetchProfileGate(userId: string): Promise<ProfileGate> {
 
 async function fetchLastTimestamp(table: string, userId: string, col: string, dateField = 'created_at'): Promise<string | null> {
   try {
-    const { data } = await anyClient.from(table)
+    const { data, error } = await anyClient.from(table)
       .select(dateField)
       .eq(col, userId)
-      .order(dateField, { ascending: false })
+      .order(dateField, { ascending: false, nullsFirst: false })
       .limit(1)
       .maybeSingle();
+    if (error) logSilentError('confrontation.' + table, error);
     return (data?.[dateField] ?? null) as string | null;
   } catch { return null; }
 }
@@ -159,7 +160,7 @@ export async function assembleConfrontationBundle(userId: string): Promise<Confr
     fetchLastTimestamp('mentor_messages', userId, 'user_id'),
     fetchLastDmAt(userId),
     fetchLastTimestamp('user_events', userId, 'user_id'),
-    fetchLastTimestamp('completed_lessons', userId, 'user_id'),
+    fetchLastTimestamp('completed_lessons', userId, 'user_id', 'completed_at'),
     fetchBaselineRecovery30d(userId),
     fetchDismissals(userId, nowIso),
     fetchOnboardingCompletedAt(userId),

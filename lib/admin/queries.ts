@@ -999,8 +999,8 @@ async function safeSelect<T>(
 ): Promise<T> {
   try {
     const q = supa.from(table).select(cols);
-    const built = build(q) as { then: (cb: (r: { data: T | null }) => void) => void };
-    const res = (await (built as unknown as Promise<{ data: T | null }>));
+    const res = await (build(q) as Promise<{ data: T | null; error: unknown }>);
+    if (res.error) logSilentError('admin.' + table, res.error);
     return (res.data ?? fallback) as T;
   } catch { return fallback; }
 }
@@ -1029,10 +1029,16 @@ export async function fetchUserActivityBundle(userId: string): Promise<UserActiv
       [] as ClientBodyMeasurement[]),
     (async () => {
       try {
-        const { data } = await supa.from('nutrition_profiles')
-          .select('diet_type,restrictions,allergies,goals,daily_cal_goal,updated_at')
+        const { data, error } = await supa.from('nutrition_profiles')
+          .select('diet_type,restrictions,allergies,goals,daily_cal_goal,goal,calories,updated_at')
           .eq('user_id', userId).maybeSingle();
-        return (data ?? null) as ClientNutritionProfile | null;
+        if (error) logSilentError('admin.nutrition_profiles', error);
+        // La app guarda `goal`/`calories`; las filas viejas traen `goals`/`daily_cal_goal`.
+        return (data ? {
+          ...data,
+          goals: data.goal ? [data.goal] : data.goals,
+          daily_cal_goal: data.calories ?? data.daily_cal_goal,
+        } : null) as ClientNutritionProfile | null;
       } catch { return null; }
     })(),
     safeSelect<ClientSupplementStack[]>('supplement_stacks',
