@@ -273,7 +273,7 @@ const s = StyleSheet.create({
   cifraDesk: { fontSize: 180, lineHeight: 166 },
   cifraLabel: { fontFamily: Fonts.sans, fontSize: 17, lineHeight: 23, color: palette.ash, paddingBottom: 10 },
   cifraLabelDesk: { fontSize: 21, lineHeight: 28, paddingBottom: 16 },
-  sub: { marginTop: 20, fontFamily: Fonts.sans, fontSize: 18, lineHeight: 27, color: palette.ash, maxWidth: 360 },
+  sub: { marginTop: 20, fontFamily: Fonts.sans, fontSize: 18, lineHeight: 27, color: palette.ash, maxWidth: 560 },
   subDesk: { fontSize: 21, lineHeight: 32, maxWidth: 640 },
 
   headDeskFull: { flex: 1 },

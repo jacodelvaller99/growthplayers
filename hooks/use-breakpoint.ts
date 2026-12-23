@@ -8,10 +8,13 @@ export interface Breakpoint {
   width:     number;
 }
 
+/** 1024, no 1200: un portátil con la pantalla ampliada al 125 % da ~1093 y recibía la versión de tableta. */
+export const DESKTOP_MIN = 1024;
+
 const getBreakpoint = (width: number): Breakpoint => ({
   isMobile:  width < 768,
-  isTablet:  width >= 768 && width < 1200,
-  isDesktop: width >= 1200,
+  isTablet:  width >= 768 && width < DESKTOP_MIN,
+  isDesktop: width >= DESKTOP_MIN,
   width,
 });
 

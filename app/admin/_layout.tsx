@@ -26,7 +26,7 @@ import { PolarisLogo } from '@/components/PolarisLogo';
 import { PressableScale } from '@/components/polaris';
 import { ModeSwitch } from '@/components/ModeSwitch';
 import { AiConsentBanner } from '@/components/AiConsentBanner';
-import { useBreakpoint } from '@/hooks/use-breakpoint';
+import { DESKTOP_MIN, useBreakpoint } from '@/hooks/use-breakpoint';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { AdminRoleProvider } from '@/hooks/use-admin-role';
@@ -242,7 +242,7 @@ export default function AdminLayout() {
   const isWeb = Platform.OS === 'web';
   // Sidebar solo en web ancho; móvil (nativo o web angosto) usa barra inferior.
   // En web lee el ancho real (sincrónico) para evitar el flash del default 375 del hook.
-  const showSidebar = isWeb && (typeof window !== 'undefined' ? window.innerWidth >= 1200 : isDesktop);
+  const showSidebar = isWeb && (typeof window !== 'undefined' ? window.innerWidth >= DESKTOP_MIN : isDesktop);
 
   useEffect(() => {
     let cancelled = false;

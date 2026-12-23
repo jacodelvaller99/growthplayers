@@ -35,6 +35,7 @@ import { Canvas, LinearGradient, Path, Skia, usePathInterpolation, vec } from '@
 
 import { CHROME_MAX_SCALE, Colors, Fonts, palette, radii, spacing, surfaces, typography } from '@/constants/theme';
 import { Aparece } from '@/components/Aparece';
+import { DESKTOP_MIN } from '@/hooks/use-breakpoint';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { parseMarkdownLite } from '@/lib/markdownLite';
 import { calcSovereignTier, type SovereignDelta } from '@/lib/utils';
@@ -927,7 +928,7 @@ export const MarkdownText = memo(function MarkdownText({
               <Text
                 key={j}
                 style={[
-                  seg.bold && { fontFamily: Fonts.sansBold },
+                  seg.bold && { fontFamily: Fonts.sansBold, fontWeight: '700' as const },
                   seg.italic && { fontStyle: 'italic' },
                 ]}>
                 {seg.text}
@@ -1006,7 +1007,7 @@ export const screen = StyleSheet.create({
   content: {
     alignSelf: 'center',
     width: '100%',
-    maxWidth: 430,
+    maxWidth: 640, // el teléfono usa todo su ancho; esto solo frena una ventana a media pantalla
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 120,
@@ -1020,13 +1021,13 @@ export const screen = StyleSheet.create({
 
 /**
  * Returns responsive screen styles.
- * Desktop (≥1200px): centrado, maxWidth 960, padding horizontal 40.
- * Tablet  (768-1199): centrado, maxWidth 720, padding horizontal 32.
- * Mobile  (<768):     maxWidth 430 (igual que screen.content estático).
+ * Desktop (≥1024px): centrado, maxWidth 960, padding horizontal 40.
+ * Tablet  (768-1023): centrado, maxWidth 720, padding horizontal 32.
+ * Mobile  (<768):     maxWidth 640 (igual que screen.content estático).
  */
 export function useScreen() {
   const { width } = useWindowDimensions();
-  const isDesktop = width >= 1200;
+  const isDesktop = width >= DESKTOP_MIN;
   const isTablet  = width >= 768;
 
   if (isDesktop) {
@@ -1533,24 +1534,24 @@ const styles = StyleSheet.create({
   // Rediseño: la conversación es texto, no globos. Norman habla a la
   // izquierda; tú, a la derecha, en el color de acento bajo un «TÚ».
   chatBubble: {
-    maxWidth: '88%',
+    maxWidth: 720,
     paddingVertical: spacing.sm,
   },
   mentorBubble: {
     alignSelf: 'flex-start',
   },
   // Modelo del canvas (Norman.dc.html), pedido por el dueño: sin globos.
-  // Norman habla en Grandis Regular grande; tú, a la derecha, en amarillo.
+  // Todo en la letra de lectura: Grandis es de títulos, y es tan ancha que en el
+  // teléfono dejaba pocas palabras por línea (y la negrita salía en otra fuente).
   userBubble: {
     alignSelf: 'flex-end',
-    maxWidth: '78%',
+    maxWidth: '85%',
     alignItems: 'flex-end',
   },
   chatText: {
-    fontFamily: Fonts.displayRegular,
-    fontWeight: '400',
-    fontSize: 20,
-    lineHeight: 28,
+    fontFamily: Fonts.sans,
+    fontSize: 18,
+    lineHeight: 27,
     color: palette.ivory,
   },
   userChatText: {

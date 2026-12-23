@@ -992,7 +992,7 @@ function MentorScreenInner() {
           FIJA sobre el campo de escribir: en la cabecera se iba con el scroll
           y en el teléfono el chat abre ya desplazado — nunca se veía. */}
       <View
-        style={[styles.aiDisclosure, { maxWidth: sc.isDesktop ? 960 : sc.isTablet ? 720 : 430 }]}
+        style={[styles.aiDisclosure, { maxWidth: sc.content.maxWidth }]}
         accessibilityRole="text">
         <MaterialIcons name="smart-toy" size={14} color={palette.ash} />
         <Text style={styles.aiDisclosureText}>
@@ -1001,7 +1001,7 @@ function MentorScreenInner() {
       </View>
 
       {/* ── Selector de modo ── */}
-      <View style={[styles.modeRow, { maxWidth: sc.isDesktop ? 960 : sc.isTablet ? 720 : 430 }]}>
+      <View style={[styles.modeRow, { maxWidth: sc.content.maxWidth }]}>
         {!modesOpen ? (
           <Pressable
             accessibilityRole="button"
@@ -1049,7 +1049,7 @@ function MentorScreenInner() {
       </Text>
 
       {/* ── Input Bar ── */}
-      <View style={[styles.inputBar, { paddingBottom: insets.bottom + spacing.md, maxWidth: sc.isDesktop ? 960 : sc.isTablet ? 720 : 430 }]}>
+      <View style={[styles.inputBar, { paddingBottom: insets.bottom + spacing.md, maxWidth: sc.content.maxWidth }]}>
         <PremiumInput
           value={input}
           onChangeText={setInput}
@@ -1285,16 +1285,15 @@ const styles = StyleSheet.create({
   // Typing bubble
   typingBubble: {
     alignSelf: 'flex-start',
-    maxWidth: '88%',
+    maxWidth: 720,
     paddingVertical: spacing.sm,
   },
   // Igual que ChatBubble de Norman: la respuesta no cambia de voz al terminar.
   typingText: {
     color: palette.ivory,
-    fontFamily: Fonts.displayRegular,
-    fontWeight: '400',
-    fontSize: 20,
-    lineHeight: 28,
+    fontFamily: Fonts.sans,
+    fontSize: 18,
+    lineHeight: 27,
   },
   dotsRow: {
     flexDirection: 'row',

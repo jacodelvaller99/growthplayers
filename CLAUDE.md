@@ -109,7 +109,7 @@ app/
 
 **Auth guards (3 capas):** `app/index.tsx` redirige al entrar (no auth → `/(auth)`, sin onboarding → `/(onboarding)`); `app/(tabs)/_layout.tsx:143` repite el check para el grupo de tabs; y `MainStack` en `app/_layout.tsx` envuelve TODAS las rutas privadas en `<Stack.Protected guard={…}>` — un deep link sin sesión nunca renderiza contenido privado (verificado E2E en prod). Públicas: `index`, `(auth)`, `(onboarding)`, `legal/*`, `pricing`, `oauth/*/callback`.
 
-Desktop (web ≥1200px): `BarraSuperior` (HOY · NORMAN · PROGRESO · YO + buscador, tecla `/`) va encima del stack; la barra inferior se oculta. Controlled by `useBreakpoint()`. Ya no existe `DesktopSidebar`.
+Desktop (web ≥1024px): `BarraSuperior` (HOY · NORMAN · PROGRESO · YO + buscador, tecla `/`) va encima del stack; la barra inferior se oculta. Controlled by `useBreakpoint()`. Ya no existe `DesktopSidebar`.
 
 **Rediseño del cliente (2026-12-22): una idea y una cosa viva por pantalla.**
 - Pantalla nueva = `components/pantalla.tsx` (`Pantalla` con `viva`, `BotonOro`, `Pliegue`). Las figuras viven en `components/viva.tsx`; la estrella crece con los días (`lib/estrellaLogic.ts`).
@@ -456,7 +456,7 @@ Cuando un cliente firma el acuerdo de servicio, su perfil nace solo en Polaris �
 
 **Tablero personalizable (Comando):** el usuario elige hasta 4 métricas de un catálogo de 10 (`metricCatalog` en `app/(tabs)/comando.tsx`). Selección + orden persisten local (respuesta instantánea) y en `profiles.dashboard_metrics` (cross-device; migración `20260716000000_dashboard_metrics.sql`, aplicada). Si la columna no existe, degrada a solo-local. Lógica pura `nextSelection` testeada (FIFO al llenar, mínimo 2) en `hooks/use-dashboard-prefs.ts`. Cada métrica hace drill-down a su pantalla (`route` en el catálogo). Para añadir una métrica nueva: una entrada más en `metricCatalog`, cero cambios en el hook.
 
-**Web/native platform splits:** Use `Platform.select()` or `.web.ts` file extensions. The breakpoint hook (`useBreakpoint`) returns `isMobile/isTablet/isDesktop` — desktop is ≥1200px.
+**Web/native platform splits:** Use `Platform.select()` or `.web.ts` file extensions. The breakpoint hook (`useBreakpoint`) returns `isMobile/isTablet/isDesktop` — desktop is ≥1024px.
 
 **Font loading:** On web, fonts come from CSS `@font-face` in `+html.tsx` (no useFonts needed). On native, `useFonts` from `expo-font` loads the local TTF files. The `isWeb` flag in `_layout.tsx` skips `useFonts` entirely on web to avoid broken binary asset paths in static exports.
 
