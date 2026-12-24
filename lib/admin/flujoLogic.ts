@@ -36,6 +36,8 @@ export function decisionesDeHoy(i: {
   piezas?: { id: string; estado: string }[];
   /** La cuota vencida más vieja (lib/admin/ventasLogic.ts). */
   cobro?: { id: string; cliente: string; monto: string; dias: number; mas: number } | null;
+  /** A quién volver a llamar ya: atrasada, de hoy o sin fecha. */
+  seguimiento?: { id: string; cliente: string; cuando: string; mas: number } | null;
   ahora?: number;
 }): Decision[] {
   const ahora = i.ahora ?? Date.now();
@@ -82,6 +84,15 @@ export function decisionesDeHoy(i: {
       titulo: `Cóbrale a ${cliente}.`,
       detalle: `Debe ${monto} desde hace ${dias} ${dias === 1 ? 'día' : 'días'}.${mas ? ` Hay ${mas} ${mas === 1 ? 'cuota vencida más' : 'cuotas vencidas más'}.` : ''}`,
       boton: 'VER COBROS', ruta: '/admin/tablero?v=cobros', bastaConVer: true,
+    });
+  }
+  if (i.seguimiento) {
+    const { id, cliente, cuando, mas } = i.seguimiento;
+    out.push({
+      id: `seguimiento:${id}`,
+      titulo: `Vuelve a llamar a ${cliente}.`,
+      detalle: `${cuando}.${mas ? ` Hay ${mas} ${mas === 1 ? 'persona más' : 'personas más'} por llamar.` : ''}`,
+      boton: 'VER LLAMADAS', ruta: '/admin/tablero?v=llamadas', bastaConVer: true,
     });
   }
   if (i.grabacion) {

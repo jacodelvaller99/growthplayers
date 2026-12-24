@@ -4,7 +4,7 @@ import React from 'react';
 
 import { contratoHtml, dolares, enLetras, faltaEnContrato, fechaLarga, llenarContrato, type DatosContrato } from '@/lib/admin/contratoLogic';
 import {
-  CIERRE_VACIO, cobros, cuando, datosDelCierre, esFecha, faltaEnCierre, leerMonto, resumen, sumar, usd,
+  CIERRE_VACIO, cobros, cuando, datosDelCierre, enPeriodo, esFecha, faltaEnCierre, fechasDe, leerMonto, llamadasCsv, llamadasDe, pct, resumen, tasas, sumar, usd,
   ventaDelCliente, type Cierre, type Cuota, type Llamada, type Ventas,
 } from '@/lib/admin/ventasLogic';
 
@@ -21,12 +21,13 @@ const mockDeshacer = jest.fn();
 const mockCobrada = jest.fn();
 const mockContrato = jest.fn();
 const mockArmar = jest.fn();
+const mockIntento = jest.fn();
 const mockUnir = jest.fn();
 const mockFirmado = jest.fn();
 jest.mock('@/lib/admin/ventas', () => ({
   fetchVentas: () => mockFetch(), cerrarLlamada: (...a: unknown[]) => mockCerrar(...a),
   deshacerLlamada: (...a: unknown[]) => mockDeshacer(...a), marcarCobrada: (...a: unknown[]) => mockCobrada(...a),
-  armarCuotas: (...a: unknown[]) => mockArmar(...a), guardarContrato: (...a: unknown[]) => mockContrato(...a), marcarFirmado: (...a: unknown[]) => mockFirmado(...a), borrarContrato: jest.fn(), unirCuenta: (...a: unknown[]) => mockUnir(...a),
+  anotarIntento: (...a: unknown[]) => mockIntento(...a), armarCuotas: (...a: unknown[]) => mockArmar(...a), guardarContrato: (...a: unknown[]) => mockContrato(...a), marcarFirmado: (...a: unknown[]) => mockFirmado(...a), borrarContrato: jest.fn(), unirCuenta: (...a: unknown[]) => mockUnir(...a),
 }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Pantalla = require('@/app/admin/tablero').default;
@@ -312,4 +313,68 @@ describe('la venta unida al cliente', () => {
     await screen.findByLabelText('Marcar firmado');
     expect(screen.queryByLabelText('Darle su cuenta')).toBeNull();
   });
+});
+
+describe('periodo, tasas y descarga', () => {
+  it.each<[Parameters<typeof fechasDe>[0], string, string | null, string | null]>([
+    ['mes', '2026-02-10', '2026-02-01', '2026-02-28'], ['pasado', '2027-01-15', '2026-12-01', '2026-12-31'],
+    ['90', '2026-12-24', '2026-09-26', '2026-12-24'], ['todo', '2026-12-24', null, null],
+  ])('%s desde %s', (p, hoy, desde, hasta) => expect(fechasDe(p, hoy)).toEqual([desde, hasta]));
+  it('incluye los dos extremos, avisa las que no tienen fecha y no inventa la inversión del periodo', () => {
+    const v = V({ campanas: [camp('x', { inversion: 900 })], llamadas: [ll('a', { fecha: '2026-12-01' }), ll('b', { fecha: '2026-12-31' }), ll('c', { fecha: '2027-01-01' }), ll('d')] });
+    const p = enPeriodo(v, '2026-12-01', '2026-12-31');
+    expect(p.ventas.llamadas.map((l) => l.id)).toEqual(['a', 'b']);
+    expect([p.sinFecha, p.ventas.campanas[0]!.inversion]).toEqual([1, null]);
+    expect(enPeriodo(v, null, null).ventas).toBe(v);
+  });
+  it('con llamadas sin anotar la tasa es un rango, no un número inventado', () => {
+    const [asistencia, oferta, cierre] = tasas(V({ llamadas: [venta('a', 10, 10), ll('b', { asistio: 'si', resultado: 'no' }), ll('c', { asistio: 'no' }), ll('d')] })).map(pct);
+    expect([asistencia, oferta, cierre]).toEqual(['entre 50 y 75 %', 'entre 50 y 100 %', '50 %']);
+    expect(tasas(V({ llamadas: [ll('a')] })).map(pct)).toEqual(['sin dato', 'sin dato', 'sin dato']);
+  });
+  it('a quién volver a llamar: lo más atrasado primero, sin fecha al final', () => {
+    const seg = (id: string, seguimiento: string | null) => ll(id, { asistio: 'si', resultado: 'seg', seguimiento });
+    const l = llamadasDe(V({ llamadas: [seg('sin', null), seg('luego', '2027-01-05'), seg('ya', '2026-12-01'), ll('fut', { fecha: '2027-01-02' }), ll('hoy', { fecha: '2026-12-24' })] }), '2026-12-24');
+    expect(l.volver.map((x) => x.id)).toEqual(['ya', 'luego', 'sin']);
+    expect([l.anotar.map((x) => x.id), l.proximas.map((x) => x.id)]).toEqual([['hoy'], ['fut']]);
+  });
+  it('en el archivo un nombre no puede ser una fórmula, y lo desconocido no es cero', () => {
+    const csv = llamadasCsv(V({ llamadas: [ll('a', { cliente: '=HYPERLINK("http://x")' }), venta('b', 1250.5, 100, { cliente: 'Persona; Dos' })] }));
+    expect(csv).toContain(`"'=HYPERLINK(""http://x"")"`);
+    expect(csv).toContain('"Persona; Dos";"sin dato";"Compró";"Sí";"";"1250,5";"100"');
+    expect(csv.split('\r\n')).toHaveLength(3);
+  });
+});
+
+it('Llamadas: un seguimiento se vuelve a anotar sobre la misma llamada y deshacer lo devuelve', async () => {
+  const antes = ll('s1', { cliente: 'Persona Inventada', fecha: '2026-12-10', asistio: 'si', oferta: true, resultado: 'seg', seguimiento: '2026-12-15' });
+  mockCerrar.mockReset().mockResolvedValue(undefined);
+  mockDeshacer.mockReset().mockResolvedValue(undefined);
+  mockFetch.mockResolvedValue(V({ llamadas: [antes] }));
+  mockParams = { v: 'llamadas' };
+  const { rerender } = render(<Pantalla />);
+  expect(await screen.findByText('1 persona por volver a llamar')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Anotar la nueva llamada'));
+  mockParams = { v: 'llamada' };
+  rerender(<Pantalla />);
+  expect(screen.getByLabelText('Nombre del cliente (opcional)').props.value).toBe('Persona Inventada');
+  fireEvent.press(screen.getByLabelText('Canceló'));
+  await act(async () => { fireEvent.press(screen.getByLabelText('GUARDAR LLAMADA')); });
+  expect(mockCerrar).toHaveBeenCalledWith('s1', expect.objectContaining({ asistio: 'cancelo' }), expect.anything());
+  await act(async () => { fireEvent.press(screen.getByLabelText('Deshacer')); });
+  expect(mockDeshacer).toHaveBeenCalledWith('s1', antes);
+});
+
+it('Cobros: anota el intento con su motivo y se puede deshacer', async () => {
+  mockParams = { v: 'cobros' };
+  mockIntento.mockResolvedValue(undefined);
+  const conUno = cuota('q', 'a', 3000, { vence: '2026-01-22', intentos: 1, ultimo_intento: '2026-02-01', que_paso: 'prometio' });
+  mockFetch.mockResolvedValue(V({ llamadas: [vendida], cuotas: [conUno] }));
+  render(<Pantalla />);
+  expect(await screen.findByText('1 intento de cobro · el último, 01/02/2026 · prometió pagar')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Anotar intento'));
+  await act(async () => { fireEvent.press(screen.getByLabelText('No contesta')); });
+  expect(mockIntento).toHaveBeenLastCalledWith('q', 1, { intentos: 2, ultimo_intento: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), que_paso: 'no_contesta' });
+  await act(async () => { fireEvent.press(screen.getByLabelText('Deshacer intento')); });
+  expect(mockIntento).toHaveBeenLastCalledWith('q', 2, { intentos: 1, ultimo_intento: '2026-02-01', que_paso: 'prometio' });
 });

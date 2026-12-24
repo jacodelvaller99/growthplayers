@@ -16,7 +16,7 @@ import {
   countPendingReports, fetchAllMemberships, fetchMentorBoard, fetchLoHablado,
 } from '@/lib/admin/queries';
 import { fetchVentas } from '@/lib/admin/ventas';
-import { cobros, usd } from '@/lib/admin/ventasLogic';
+import { cobros, cuandoLlamar, llamadasDe, usd } from '@/lib/admin/ventasLogic';
 import { fetchExecutionDashboard } from '@/lib/mentorExecution';
 import { fetchPlaudImports, porAprobarFicha, porUbicar } from '@/lib/plaud';
 import { localDateKey } from '@/lib/utils';
@@ -60,7 +60,10 @@ export default function HoyScreen() {
     const primera = (f: typeof porUbicar) => f(mias)[0] ?? (completo ? f(grabaciones)[0] : undefined);
     const grabacion = primera(porUbicar);
     const ficha = primera(porAprobarFicha);
-    const vencidas = ventas ? cobros(ventas, localDateKey(new Date())).filter((x) => x.dias !== null && x.dias < 0) : [];
+    const hoy = localDateKey(new Date());
+    const porLlamar = ventas ? llamadasDe(ventas, hoy).volver.filter((l) => !l.seguimiento || l.seguimiento <= hoy) : [];
+    const llamar = porLlamar[0];
+    const vencidas = ventas ? cobros(ventas, hoy).filter((x) => x.dias !== null && x.dias < 0) : [];
     const debe = vencidas[0];
     setDecisiones(decisionesDeHoy({
       clientes: clients,
@@ -73,6 +76,7 @@ export default function HoyScreen() {
       },
       reportes,
       cobro: debe && { id: debe.id, cliente: debe.cliente, monto: usd(debe.monto), dias: -debe.dias!, mas: vencidas.length - 1 },
+      seguimiento: llamar && { id: llamar.id, cliente: llamar.cliente?.trim() || 'una persona sin nombre', cuando: cuandoLlamar(llamar.seguimiento, hoy), mas: porLlamar.length - 1 },
       piezas,
       temaLunes: tema ? { indice: TEMAS_LUNES.findIndex((x) => x.nombre === tema.topic), nombre: tema.topic } : null,
     }));

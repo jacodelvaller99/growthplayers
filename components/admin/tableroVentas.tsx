@@ -8,17 +8,18 @@ import { Fonts, palette, spacing } from '@/constants/theme';
 import { alpha } from '@/constants/themeColors';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
-import { armarCuotas, cerrarLlamada, deshacerLlamada, marcarCobrada } from '@/lib/admin/ventas';
+import { anotarIntento, armarCuotas, cerrarLlamada, deshacerLlamada, marcarCobrada } from '@/lib/admin/ventas';
 import {
-  ASISTIO, CIERRE_VACIO, cobros, cuotasDe, esFecha, cuando, faltaEnCierre, monto, MOTIVOS, RESULTADOS, resumen, sumar, usd,
-  type Cierre, type Cobro, type Llamada, type Suma, type Ventas,
+  abierta, ASISTIO, CIERRE_VACIO, cobros, cuotasDe, esFecha, cuando, cuandoLlamar, enPeriodo, estadoDe, faltaEnCierre, fechasDe, intentosDe, llamadasCsv,
+  llamadasDe, monto, MOTIVOS, pct as tasaTexto, PERIODOS, POCOS, QUE_PASO, RESULTADOS, resumen, sumar, tasas, usd,
+  type Cierre, type Cobro, type Cuales, type Intento, type Llamada, type Periodo, type Suma, type Ventas,
 } from '@/lib/admin/ventasLogic';
 import { generateUUID } from '@/lib/analytics';
 import { logSilentError } from '@/lib/observability';
 import { localDateKey } from '@/lib/utils';
 
-export type Vista = 'resumen' | 'llamada' | 'cobros' | 'contratos';
-const VISTAS: [Vista, string][] = [['resumen', 'Resumen'], ['llamada', 'Cerrar llamada'], ['cobros', 'Cobros'], ['contratos', 'Contratos']];
+export type Vista = 'resumen' | 'llamadas' | 'llamada' | 'cobros' | 'contratos';
+const VISTAS: [Vista, string][] = [['resumen', 'Resumen'], ['llamadas', 'Llamadas'], ['llamada', 'Cerrar llamada'], ['cobros', 'Cobros'], ['contratos', 'Contratos']];
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 export const fechaCorta = (f: string | null) => (f ? f.split('-').reverse().join('/') : 'sin fecha');
 
@@ -40,7 +41,7 @@ export function Marco({ vista, ir, volver, children }: {
             {VISTAS.map(([k, t]) => (
               <Pressable key={k} onPress={() => ir(k)} accessibilityRole="tab" accessibilityState={{ selected: k === vista }}
                 accessibilityLabel={t} style={[s.tab, k === vista && s.tabOn]}>
-                <Text style={[s.gris, isMobile && s.tabTextoMovil, k === vista && s.tabTextoOn]}>{t}</Text>
+                <Text style={[s.gris, isMobile && s.tabTextoMovil, k === vista && s.tabTextoOn]}>{isMobile && k === 'llamada' ? 'Cerrar' : t}</Text>
               </Pressable>
             ))}
           </View>
@@ -84,8 +85,14 @@ function Celda({ suma }: { suma: Suma }) {
   );
 }
 
-export function Resumen({ ventas }: { ventas: Ventas }) {
+export function Resumen({ ventas: todo }: { ventas: Ventas }) {
   const { isDesktop, isMobile } = useBreakpoint();
+  const [periodo, setPeriodo] = useState<Periodo>('todo');
+  const [otras, setOtras] = useState({ desde: '', hasta: '' });
+  const { ventas, sinFecha } = useMemo(() => {
+    const [desde, hasta] = periodo === 'otro' ? [otras.desde, otras.hasta].map((f) => (esFecha(f) ? f : null)) : fechasDe(periodo, localDateKey(new Date()));
+    return enPeriodo(todo, desde ?? null, hasta ?? null);
+  }, [todo, periodo, otras]);
   const r = useMemo(() => resumen(ventas), [ventas]);
   const total = ventas.llamadas.length;
   const sinResultado = r.embudo[3]!.sinDato;
@@ -96,13 +103,27 @@ export function Resumen({ ventas }: { ventas: Ventas }) {
 
   return (
     <>
+      {todo.llamadas.length > 0 && (
+        <View style={[s.franja, isDesktop && s.franjaDesk]}>
+          <View style={[s.inner, s.periodo]}>
+            <Opciones titulo="Llamadas de" opciones={PERIODOS} valor={periodo} elegir={setPeriodo} />
+            {periodo === 'otro' && (
+              <View style={[s.trio, s.form, isMobile && s.columna]}>
+                <View style={s.total}><Fecha label="Desde" value={otras.desde} onChange={(desde) => setOtras((x) => ({ ...x, desde }))} /></View>
+                <View style={s.total}><Fecha label="Hasta" value={otras.hasta} onChange={(hasta) => setOtras((x) => ({ ...x, hasta }))} /></View>
+              </View>
+            )}
+            {sinFecha > 0 && <Text style={s.chico}>{plural(sinFecha, 'llamada', 'llamadas')} sin fecha no {sinFecha === 1 ? 'entra' : 'entran'} aquí.</Text>}
+          </View>
+        </View>
+      )}
       <Franja oro>
         <Titulo tinta>
-          {total === 0 ? 'Todavía no hay llamadas anotadas.'
+          {total === 0 ? (todo.llamadas.length ? 'No hay llamadas en esas fechas.' : 'Todavía no hay llamadas anotadas.')
             : `${plural(total, 'llamada', 'llamadas')}, ${r.ventas === 0 && sinResultado > 0 ? 'ventas sin dato' : `${plural(r.ventas, 'venta', 'ventas')}, ${usd(r.vendido.valor).replace(' ', '\u00a0')}`}.`}
         </Titulo>
         <Text style={s.sub}>
-          {total === 0 ? 'Aparecen aquí cuando el equipo cierre la primera.'
+          {total === 0 ? (todo.llamadas.length ? 'Elige otro periodo.' : 'Aparecen aquí cuando el equipo cierre la primera.')
             : `${contactos}${r.sinAsistencia ? ` En ${plural(r.sinAsistencia, 'llamada', 'llamadas')} falta anotar si la persona asistió.` : ''}`}
         </Text>
         {total > 0 && (
@@ -137,6 +158,21 @@ export function Resumen({ ventas }: { ventas: Ventas }) {
         {pagado !== null && (
           <View style={s.pago} accessible accessibilityLabel={`Cobrado: ${Math.round(pagado)} por ciento de lo vendido`}>
             <View style={[s.pagoLleno, { width: `${pagado}%` }]} />
+          </View>
+        )}
+
+        {total > 0 && (
+          <View style={[s.dos, s.junto]}>
+            <Text accessibilityRole="header" style={s.h2}>Qué tan bien va la venta</Text>
+            <View style={[s.trio, isMobile && s.columna]}>
+              {tasas(ventas).map((t) => (
+                <View key={t.titulo} style={s.total}>
+                  <Text style={s.gris}>{t.titulo}</Text>
+                  <Text style={[s.tasa, (t.min === null || t.casos < POCOS) && s.apagado]}>{tasaTexto(t)}</Text>
+                  <Text style={s.chico}>{t.explica}{t.casos > 0 && t.casos < POCOS ? ` Son solo ${plural(t.casos, 'caso', 'casos')}: todavía no dice mucho.` : ''}</Text>
+                </View>
+              ))}
+            </View>
           </View>
         )}
 
@@ -184,7 +220,9 @@ export function Resumen({ ventas }: { ventas: Ventas }) {
         <Pliegue titulo="De dónde sale cada dato">
           <Text style={s.gris}>
             Asistencia, oferta, resultado, motivo y cuotas: las cuatro preguntas de Cerrar llamada.{'\n'}
-            Campañas, inversión, contactos y llamadas agendadas: se cargan aparte. Este tablero no se conecta con Go High Level.
+            Campañas, inversión, contactos y llamadas agendadas: se cargan aparte.{'\n'}
+            Una venta cuenta en la fecha de su llamada. La inversión es de toda la campaña, por eso en un periodo sale sin dato.{'\n'}
+            Este tablero no se conecta con Go High Level.
           </Text>
         </Pliegue>
       </Franja>
@@ -233,10 +271,59 @@ export function Fecha({ label, value, onChange }: { label: string; value: string
   );
 }
 
+const CUALES: [Cuales, string][] = [['volver', 'Volver a llamar'], ['anotar', 'Por anotar'], ['proximas', 'Próximas'], ['todas', 'Todas']];
+const VACIO: Record<Cuales, string> = {
+  volver: 'Nadie quedó pendiente de otra llamada.', anotar: 'No falta anotar ninguna llamada.',
+  proximas: 'No hay llamadas agendadas de aquí en adelante.', todas: 'Todavía no hay llamadas anotadas.',
+};
+
+/** Todas las llamadas; primero, a quién hay que volver a llamar. */
+export function Llamadas({ ventas, cerrar }: { ventas: Ventas; cerrar: (id: string) => void }) {
+  const hoy = localDateKey(new Date());
+  const listas = useMemo(() => llamadasDe(ventas, hoy), [ventas, hoy]);
+  const [cuales, setCuales] = useState<Cuales>('volver');
+  const n = listas.volver.length;
+  const descargar = () => {
+    const url = URL.createObjectURL(new Blob([llamadasCsv(ventas)], { type: 'text/csv;charset=utf-8' }));
+    Object.assign(document.createElement('a'), { href: url, download: `llamadas-${hoy}.csv` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <Franja>
+      <Titulo>{n === 0 ? 'Nadie pendiente de volver a llamar' : `${plural(n, 'persona', 'personas')} por volver a llamar`}</Titulo>
+      <Opciones titulo="¿Cuáles quieres ver?" valor={cuales} elegir={setCuales}
+        opciones={CUALES.map(([k, t]): [Cuales, string] => [k, `${t} (${listas[k].length})`])} />
+      <View style={s.cobros}>
+        {listas[cuales].length === 0 && <Nota>{VACIO[cuales]}</Nota>}
+        {listas[cuales].map((l) => (
+          <View key={l.id} style={s.cobro}>
+            <View style={s.cobroFila}>
+              <Text style={[s.fuerte, s.crece]}>{l.cliente?.trim() || 'Persona sin nombre'}</Text>
+              {l.resultado === 'cerro' && <Text style={s.cobroMonto}>{usd(l.vendido)}</Text>}
+            </View>
+            <View style={s.cobroFila}>
+              <Text style={[s.gris, s.crece]}>
+                {[estadoDe(l), l.fecha ? `llamada del ${fechaCorta(l.fecha)}` : 'sin fecha', ventas.campanas.find((c) => c.id === l.campana_id)?.nombre].filter(Boolean).join(' · ')}
+              </Text>
+              {abierta(l) && <Text style={[s.chico, !!l.seguimiento && l.seguimiento < hoy && s.vencida]}>{cuandoLlamar(l.seguimiento, hoy)}</Text>}
+            </View>
+            {(abierta(l) || l.asistio === null) && (
+              <View style={s.acciones}><Discreto label={abierta(l) ? 'Anotar la nueva llamada' : 'Anotar cómo terminó'} onPress={() => cerrar(l.id)} /></View>
+            )}
+          </View>
+        ))}
+      </View>
+      {Platform.OS === 'web' && ventas.llamadas.length > 0 && <Discreto label="Descargar todas para Excel" onPress={descargar} />}
+    </Franja>
+  );
+}
+
 const NUEVA = 'nueva';
 const SIN_CAMPANA = 'sin';
 
-export function CerrarLlamada({ ventas, recargar, verContrato }: {
+export function CerrarLlamada({ ventas, elegida, recargar, verContrato }: {
+  /** La que se escogió en Llamadas. Objeto nuevo cada vez, para poder escoger la misma dos veces. */
+  elegida: { id: string } | null;
   ventas: Ventas; recargar: () => Promise<void>; verContrato: (venta: string) => void;
 }) {
   const { state } = useLifeFlow();
@@ -253,7 +340,7 @@ export function CerrarLlamada({ ventas, recargar, verContrato }: {
   // El mismo id hasta que se guarde: si se cae la red y se repite, no queda doble.
   const idNueva = useRef(generateUUID());
 
-  const pendientes = ventas.llamadas.filter((l) => l.asistio === null);
+  const pendientes = ventas.llamadas.filter((l) => l.asistio === null || abierta(l));
   const programas = ventas.programas.filter((p) => p.activo);
   const nombreDe = (id: string | null) => ventas.campanas.find((x) => x.id === id)?.nombre;
   const poner = (x: Partial<Cierre>) => { setC((v) => ({ ...v, ...x })); setAviso(''); };
@@ -261,6 +348,8 @@ export function CerrarLlamada({ ventas, recargar, verContrato }: {
     const l = pendientes.find((x) => x.id === id);
     setAgendada(id); setCampana(l?.campana_id ?? SIN_CAMPANA); setCliente(l?.cliente ?? ''); setAviso('');
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al escoger otra: recargar no debe pisar lo escrito
+  useEffect(() => { if (elegida) { setC(CIERRE_VACIO); setHecha(null); elegirAgendada(elegida.id); } }, [elegida]);
 
   const guardar = async () => {
     const falta = faltaEnCierre(c);
@@ -360,6 +449,8 @@ export function Cobros({ ventas, recargar }: { ventas: Ventas; recargar: () => P
   const vencidas = lista.filter((x) => x.dias !== null && x.dias < 0);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [hecha, setHecha] = useState<Cobro | null>(null);
+  const [intentando, setIntentando] = useState<string | null>(null);
+  const [anotado, setAnotado] = useState<Cobro | null>(null);
   const [aviso, setAviso] = useState('');
   const [plan, setPlan] = useState<{ id: string; vence: string; cuotas: string } | null>(null);
 
@@ -379,11 +470,24 @@ export function Cobros({ ventas, recargar }: { ventas: Ventas; recargar: () => P
     setOcupado(null);
   };
 
+  const intento = async (x: Cobro, antes: number, nuevo: Intento, deshecho = false) => {
+    setOcupado(x.id); setAviso('');
+    try {
+      await anotarIntento(x.id, antes, nuevo);
+      setIntentando(null); setHecha(null); setAnotado(deshecho ? null : x);
+    } catch (e) {
+      logSilentError('admin.tablero.intento', e);
+      setAviso('No se guardó el intento. Mira cómo quedó e inténtalo de nuevo.');
+    }
+    await recargar();
+    setOcupado(null);
+  };
+
   const marcar = async (x: Cobro, cobrada: boolean) => {
     setOcupado(x.id); setAviso('');
     try {
       await marcarCobrada(x.id, cobrada);
-      setHecha(cobrada ? x : null);
+      setHecha(cobrada ? x : null); setAnotado(null);
       await recargar();
     } catch (e) {
       logSilentError('admin.tablero.cobro', e);
@@ -409,6 +513,12 @@ export function Cobros({ ventas, recargar }: { ventas: Ventas; recargar: () => P
           <Discreto label="Deshacer" onPress={() => marcar(hecha, false)} disabled={!!ocupado} />
         </View>
       )}
+      {anotado && (
+        <View style={s.listo} accessibilityLiveRegion="polite">
+          <Text style={s.texto}>Intento anotado para {anotado.cliente}.</Text>
+          <Discreto label="Deshacer intento" onPress={() => intento(anotado, anotado.intento.intentos + 1, anotado.intento, true)} disabled={!!ocupado} />
+        </View>
+      )}
       <View style={s.cobros}>
         {lista.map((x) => {
           const vencida = x.dias !== null && x.dias < 0;
@@ -422,12 +532,25 @@ export function Cobros({ ventas, recargar }: { ventas: Ventas; recargar: () => P
                 <Text style={[s.gris, s.crece]}>{x.nota} · {x.responsable ? `responsable: ${x.responsable}` : 'sin responsable'}</Text>
                 <Text style={[s.chico, vencida && s.vencida]}>{cuando(x.dias)}</Text>
               </View>
+              {x.intento.intentos > 0 && <Text style={s.chico}>{intentosDe(x.intento)}</Text>}
               <View style={s.acciones}>
+                {x.anotada && x.dias !== null && intentando !== x.id && (
+                  <Discreto label="Anotar intento" onPress={() => { setIntentando(x.id); setAviso(''); }} disabled={!!ocupado} />
+                )}
                 {x.anotada && <Discreto label="Marcar cobrada" onPress={() => marcar(x, true)} disabled={!!ocupado} />}
                 {x.dias === null && plan?.id !== x.id && (
                   <Discreto label="Poner fechas" onPress={() => { setPlan({ id: x.id, vence: '', cuotas: '1' }); setAviso(''); }} disabled={!!ocupado} />
                 )}
               </View>
+              {intentando === x.id && (
+                <View style={s.form}>
+                  <Opciones titulo="¿Qué pasó?" valor={null} opciones={QUE_PASO}
+                    elegir={(que_paso) => {
+                      if (!ocupado) intento(x, x.intento.intentos, { intentos: x.intento.intentos + 1, ultimo_intento: localDateKey(new Date()), que_paso });
+                    }} />
+                  <Discreto label="Cancelar" onPress={() => setIntentando(null)} disabled={!!ocupado} />
+                </View>
+              )}
               {plan?.id === x.id && (
                 <View style={s.form}>
                   <Fecha label="Fecha de la próxima cuota" value={plan.vence} onChange={(vence) => setPlan({ ...plan, vence })} />
@@ -459,7 +582,7 @@ export const s = StyleSheet.create({
   cabeza: { paddingTop: spacing.lg, borderBottomWidth: 1, borderBottomColor: palette.line },
   volver: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, minHeight: 44 },
   tabs: { flexDirection: 'row', gap: 22 },
-  tabsMovil: { gap: 12, justifyContent: 'space-between' },
+  tabsMovil: { gap: 8, justifyContent: 'space-between' },
   tabTextoMovil: { fontSize: 15 },
   tab: { minHeight: 48, justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
   tabOn: { borderBottomColor: palette.gold },
@@ -489,6 +612,8 @@ export const s = StyleSheet.create({
   barraNum: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 21, color: palette.gold },
   barraSin: { flexShrink: 1, borderWidth: 2, borderStyle: 'dashed', borderColor: palette.ink, borderRadius: 8 },
 
+  periodo: { paddingBottom: 28, gap: 12 },
+  tasa: { fontFamily: Fonts.displayRegular, fontWeight: '400', fontSize: 24, lineHeight: 34, color: palette.ivory },
   trio: { marginTop: 20, flexDirection: 'row', gap: 16 },
   columna: { flexDirection: 'column' },
   total: { flex: 1, minWidth: 0 },
@@ -498,6 +623,7 @@ export const s = StyleSheet.create({
   pagoLleno: { height: '100%', backgroundColor: palette.gold },
 
   dos: { marginTop: 44, paddingTop: 36, gap: 44, borderTopWidth: 1, borderTopColor: palette.line },
+  junto: { gap: 0 },
   dosDesk: { flexDirection: 'row', gap: 64 },
   tres5: { flex: 3, minWidth: 0 },
   dos5: { flex: 2, minWidth: 0 },

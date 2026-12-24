@@ -150,3 +150,10 @@ it('Hoy avisa la cuota vencida más vieja y cuántas más hay', () => {
   });
   expect(decisionesDeHoy({ clientes: [], cobro: undefined })).toEqual([]);
 });
+
+it('Hoy avisa a quién volver a llamar y cuántas personas más hay', () => {
+  const seguimiento = { id: 's', cliente: 'Ana', cuando: 'Atrasada 3 días', mas: 1 };
+  expect(decisionesDeHoy({ clientes: [], seguimiento })[0]).toMatchObject({
+    titulo: 'Vuelve a llamar a Ana.', detalle: 'Atrasada 3 días. Hay 1 persona más por llamar.', ruta: '/admin/tablero?v=llamadas',
+  });
+});

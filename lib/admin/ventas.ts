@@ -1,6 +1,6 @@
 /** Tablero de ventas — leer y escribir (tablas sales_*, solo panel completo). Nada de Go High Level. */
 import { createUserProfile } from '@/lib/admin/actions';
-import { datosDelCierre, type Campana, type Cierre, type Contrato, type Cuota, type Llamada, type Programa, type Ventas } from '@/lib/admin/ventasLogic';
+import { datosDelCierre, type Campana, type Cierre, type Contrato, type Cuota, type Intento, type Llamada, type Programa, type Ventas } from '@/lib/admin/ventasLogic';
 import { generateUUID } from '@/lib/analytics';
 import { supabase } from '@/lib/supabase';
 import { localDateKey } from '@/lib/utils';
@@ -43,10 +43,12 @@ export async function cerrarLlamada(
   }).throwOnError();
 }
 
-/** `antes`: la llamada agendada tal como estaba; null si nació con el cierre (se borra). */
+/** `antes`: la llamada tal como estaba, agendada o en seguimiento; null si nació con el cierre (se borra). */
 export async function deshacerLlamada(id: string, antes: Llamada | null): Promise<void> {
   await db.rpc('deshacer_llamada', {
     p_id: id, p_agendada: !!antes, p_campana: antes?.campana_id ?? null, p_cliente: antes?.cliente ?? null,
+    // Solo si venía de un seguimiento: así funciona igual antes y después de la migración 20261224020000.
+    ...(antes?.resultado ? { p_oferta: antes.oferta, p_resultado: antes.resultado, p_seguimiento: antes.seguimiento } : {}),
   }).throwOnError();
 }
 
@@ -54,6 +56,12 @@ export async function marcarCobrada(id: string, cobrada: boolean): Promise<void>
   const { data } = await db.from('sales_installments')
     .update({ pagada_at: cobrada ? new Date().toISOString() : null }).eq('id', id).select('id').throwOnError();
   if (!data?.length) throw new Error('esa cuota ya no existe');
+}
+
+/** `antes`: los intentos que se veían en pantalla. Si otra persona anotó uno mientras tanto, falla en vez de pisarlo. */
+export async function anotarIntento(id: string, antes: number, x: Intento): Promise<void> {
+  const { data } = await db.from('sales_installments').update(x).eq('id', id).eq('intentos', antes).select('id').throwOnError();
+  if (!data?.length) throw new Error('esa cuota cambió mientras tanto');
 }
 
 /** Reparte en cuotas mensuales lo que falta de una venta. */
