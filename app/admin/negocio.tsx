@@ -55,6 +55,7 @@ export default function NegocioScreen() {
         : <Boton label="VER QUIÉN ENTRA" onPress={ir('/admin/traccion')} />}
       <Lista items={[
         { titulo: 'Uso', detalle: 'Quién entra y quién no', onPress: ir('/admin/traccion') },
+        { titulo: 'Tablero de ventas', detalle: 'Llamadas, dinero, cobros y contratos', onPress: ir('/admin/tablero') },
         { titulo: 'Ventas', detalle: 'Qué frena a la gente en las llamadas', onPress: ir('/admin/ventas') },
         { titulo: 'Dinero', detalle: 'Membresías y accesos', onPress: ir('/admin/membresias') },
       ]} />

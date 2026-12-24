@@ -34,6 +34,8 @@ export function decisionesDeHoy(i: {
   temaLunes?: { indice: number; nombre: string } | null;
   /** Videos en camino (lib/admin/contenidoLogic.ts). */
   piezas?: { id: string; estado: string }[];
+  /** La cuota vencida más vieja (lib/admin/ventasLogic.ts). */
+  cobro?: { id: string; cliente: string; monto: string; dias: number; mas: number } | null;
   ahora?: number;
 }): Decision[] {
   const ahora = i.ahora ?? Date.now();
@@ -71,6 +73,15 @@ export function decisionesDeHoy(i: {
       titulo: `Renueva el acceso de ${v.nombre}.`,
       detalle: `${vencido ? 'Venció' : 'Vence'} el ${formatDay(v.expira, false)}.`,
       boton: 'VER SU CUENTA', ruta: `/admin/cliente/${v.userId}?v=cuenta`,
+    });
+  }
+  if (i.cobro) {
+    const { cliente, monto, dias, mas } = i.cobro;
+    out.push({
+      id: `cobro:${i.cobro.id}`,
+      titulo: `Cóbrale a ${cliente}.`,
+      detalle: `Debe ${monto} desde hace ${dias} ${dias === 1 ? 'día' : 'días'}.${mas ? ` Hay ${mas} ${mas === 1 ? 'cuota vencida más' : 'cuotas vencidas más'}.` : ''}`,
+      boton: 'VER COBROS', ruta: '/admin/tablero?v=cobros', bastaConVer: true,
     });
   }
   if (i.grabacion) {

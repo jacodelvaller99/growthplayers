@@ -34,6 +34,7 @@ jest.mock('@/lib/admin/queries', () => ({
   fetchMentorsList: jest.fn().mockResolvedValue([]),
 }));
 jest.mock('@/lib/admin/contenido', () => ({ fetchPiezas: jest.fn().mockResolvedValue([]) }));
+jest.mock('@/lib/admin/ventas', () => ({ fetchVentas: jest.fn().mockResolvedValue({ campanas: [], llamadas: [], cuotas: [], programas: [], contratos: [], plantilla: null }) }));
 jest.mock('@/lib/memory', () => ({
   fetchMemoryProfile: jest.fn().mockResolvedValue({ preferred_language_style: 'Directo y corto.' }),
   fetchAdminBriefing: jest.fn().mockResolvedValue(null), fetchAdminNotes: jest.fn().mockResolvedValue([]),
@@ -94,4 +95,26 @@ describe('Cliente', () => {
     render(<AdminRoleProvider role="mentor"><ClienteScreen /></AdminRoleProvider>);
     await waitFor(() => expect(screen.getByText('Su registro diario es privado.')).toBeTruthy());
   });
+});
+
+it('la venta unida al cliente sale en Hoy y en su ficha; sin panel completo, en ninguna', async () => {
+  const { fetchVentas } = jest.requireMock('@/lib/admin/ventas') as { fetchVentas: jest.Mock };
+  fetchVentas.mockResolvedValue({
+    campanas: [], programas: [], contratos: [], plantilla: null,
+    llamadas: [{ id: 'v', cliente: 'Ana Ruiz', user_id: 'u1', asistio: 'si', oferta: true, resultado: 'cerro', vendido: 900, pagado: 400 }],
+    cuotas: [{ id: 'q', call_id: 'v', nota: null, monto: 500, vence: '2026-01-10', responsable: null, pagada_at: null }],
+  });
+  const hoy = render(<AdminRoleProvider role="admin" fullPanel><HoyScreen /></AdminRoleProvider>);
+  // Hoy recuerda lo que saltó la primera prueba: queda solo el cobro.
+  expect(await screen.findByText('Cóbrale a Ana Ruiz.')).toBeTruthy();
+  hoy.unmount();
+  mockParams = { id: 'u1' };
+  const ficha = render(<AdminRoleProvider role="admin" fullPanel><ClienteScreen /></AdminRoleProvider>);
+  await waitFor(() => expect(screen.getByText('Debe 500 USD, tiene cuotas vencidas, sin contrato')).toBeTruthy());
+  ficha.unmount();
+  fetchVentas.mockClear();
+  render(<AdminRoleProvider role="mentor"><ClienteScreen /></AdminRoleProvider>);
+  await waitFor(() => expect(screen.getByText('Ana Ruiz.')).toBeTruthy());
+  expect(screen.queryByText('Su compra')).toBeNull();
+  expect(fetchVentas).not.toHaveBeenCalled();
 });

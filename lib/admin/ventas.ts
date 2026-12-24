@@ -1,0 +1,96 @@
+/** Tablero de ventas — leer y escribir (tablas sales_*, solo panel completo). Nada de Go High Level. */
+import { createUserProfile } from '@/lib/admin/actions';
+import { datosDelCierre, type Campana, type Cierre, type Contrato, type Cuota, type Llamada, type Programa, type Ventas } from '@/lib/admin/ventasLogic';
+import { generateUUID } from '@/lib/analytics';
+import { supabase } from '@/lib/supabase';
+import { localDateKey } from '@/lib/utils';
+
+// Tablas nuevas, sin tipos generados.
+const db: any = supabase;
+const PAGINA = 1000;
+
+/** Todas las filas: la base corta en 1000 sin avisar y un total de dinero incompleto no se nota. */
+async function todas<T>(tabla: string): Promise<T[]> {
+  const filas: T[] = [];
+  for (;;) {
+    const { data } = await db.from(tabla).select('*').order('id').range(filas.length, filas.length + PAGINA - 1).throwOnError();
+    filas.push(...(data ?? []));
+    if ((data ?? []).length < PAGINA) return filas;
+  }
+}
+
+/** Lanza si algo no carga: «no hay ventas» y «no se pudieron leer» se dicen distinto. */
+export async function fetchVentas(): Promise<Ventas> {
+  const [campanas, llamadas, cuotas, programas, contratos, plantilla] = await Promise.all([
+    todas<Campana>('sales_campaigns'), todas<Llamada>('sales_calls'), todas<Cuota>('sales_installments'),
+    todas<Programa>('sales_programs'), todas<Contrato>('sales_contracts'), todas<{ texto: string }>('sales_contract_template'),
+  ]);
+  return {
+    campanas: campanas.sort((a, b) => a.nombre.localeCompare(b.nombre)), llamadas, cuotas,
+    programas: programas.sort((a, b) => (a.precio ?? 0) - (b.precio ?? 0)), contratos, plantilla: plantilla[0]?.texto ?? null,
+  };
+}
+
+export async function cerrarLlamada(
+  id: string, c: Cierre, extra: { campana: string | null; cliente: string; responsable: string; programa: string | null },
+): Promise<void> {
+  const d = datosDelCierre(c);
+  await db.rpc('cerrar_llamada', {
+    p_id: id, p_fecha: localDateKey(new Date()), p_asistio: d.asistio, p_oferta: d.oferta, p_resultado: d.resultado,
+    p_motivo: d.motivo, p_vendido: d.vendido, p_pagado: d.pagado, p_seguimiento: d.seguimiento, p_campana: extra.campana,
+    p_cliente: extra.cliente.trim() || null, p_vence: d.vence, p_responsable: extra.responsable.trim() || null,
+    p_programa: extra.programa, p_cuotas: d.cuotas,
+  }).throwOnError();
+}
+
+/** `antes`: la llamada agendada tal como estaba; null si nació con el cierre (se borra). */
+export async function deshacerLlamada(id: string, antes: Llamada | null): Promise<void> {
+  await db.rpc('deshacer_llamada', {
+    p_id: id, p_agendada: !!antes, p_campana: antes?.campana_id ?? null, p_cliente: antes?.cliente ?? null,
+  }).throwOnError();
+}
+
+export async function marcarCobrada(id: string, cobrada: boolean): Promise<void> {
+  const { data } = await db.from('sales_installments')
+    .update({ pagada_at: cobrada ? new Date().toISOString() : null }).eq('id', id).select('id').throwOnError();
+  if (!data?.length) throw new Error('esa cuota ya no existe');
+}
+
+/** Reparte en cuotas mensuales lo que falta de una venta. */
+export async function armarCuotas(venta: string, vence: string, cuotas: number, responsable: string | null): Promise<void> {
+  await db.rpc('armar_cuotas', { p_venta: venta, p_vence: vence, p_cuotas: cuotas, p_responsable: responsable }).throwOnError();
+}
+
+/**
+ * Une la venta con la cuenta del cliente en la app. Si el correo ya tiene cuenta, usa esa sin tocarla;
+ * si no, la crea con acceso premium. No le envía ningún correo.
+ */
+export async function unirCuenta(p: { venta: string; adminId: string; correo: string; nombre: string }): Promise<string> {
+  const email = p.correo.trim().toLowerCase();
+  const { data } = await db.from('user_profiles').select('user_id').eq('email', email).limit(1).throwOnError();
+  let id: string | undefined = data?.[0]?.user_id;
+  if (!id) {
+    const r = await createUserProfile({ adminId: p.adminId, email, name: p.nombre, password: generateUUID(), tier: 'premium' });
+    if (!r.success || !r.userId) throw new Error(r.error ?? 'no se pudo crear la cuenta');
+    id = r.userId;
+  }
+  const { data: venta } = await db.from('sales_calls').update({ user_id: id }).eq('id', p.venta).select('id').throwOnError();
+  if (!venta?.length) throw new Error('esa venta ya no existe');
+  return id;
+}
+
+export async function guardarContrato(c: Omit<Contrato, 'drive_url'>): Promise<void> {
+  // Repetir con el mismo id (se cayó la red) no crea otro ni cambia el texto ya guardado.
+  await db.from('sales_contracts').upsert(c, { onConflict: 'id', ignoreDuplicates: true }).throwOnError();
+}
+
+export async function marcarFirmado(id: string, firmado: boolean): Promise<void> {
+  const { data } = await db.from('sales_contracts').update({ firmado }).eq('id', id).select('id').throwOnError();
+  if (!data?.length) throw new Error('ese contrato ya no existe');
+}
+
+/** Solo el recién hecho y sin firmar. */
+export async function borrarContrato(id: string): Promise<void> {
+  const { data } = await db.from('sales_contracts').delete().eq('id', id).eq('firmado', false).select('id').throwOnError();
+  if (!data?.length) throw new Error('ese contrato ya no se puede borrar');
+}

@@ -15,8 +15,11 @@ import { accesosPorVencer, decisionesDeHoy, type Decision } from '@/lib/admin/fl
 import {
   countPendingReports, fetchAllMemberships, fetchMentorBoard, fetchLoHablado,
 } from '@/lib/admin/queries';
+import { fetchVentas } from '@/lib/admin/ventas';
+import { cobros, usd } from '@/lib/admin/ventasLogic';
 import { fetchExecutionDashboard } from '@/lib/mentorExecution';
 import { fetchPlaudImports, porAprobarFicha, porUbicar } from '@/lib/plaud';
+import { localDateKey } from '@/lib/utils';
 
 // Lo que se dejó para después sigue así al volver a Hoy; se olvida al recargar.
 // La pantalla lee la copia en estado: el React Compiler memoiza lo que no depende
@@ -34,7 +37,7 @@ export default function HoyScreen() {
 
   const load = useCallback(async () => {
     const vacio = Promise.resolve([] as never[]);
-    const [tablero, ejecucion, membresias, grabaciones, reportes, hablado, piezas] = await Promise.all([
+    const [tablero, ejecucion, membresias, grabaciones, reportes, hablado, piezas, ventas] = await Promise.all([
       fetchMentorBoard(),
       fetchExecutionDashboard().catch(() => []),
       completo ? fetchAllMemberships('active') : vacio,
@@ -42,6 +45,7 @@ export default function HoyScreen() {
       completo ? countPendingReports() : Promise.resolve(0),
       completo ? fetchLoHablado().catch(() => null) : null,
       completo ? fetchPiezas().catch(() => []) : vacio,
+      completo ? fetchVentas().catch(() => null) : null,
     ]);
     setSinClientes(tablero.length === 0);
     // Un admin con clientes propios ve primero a los suyos.
@@ -56,6 +60,8 @@ export default function HoyScreen() {
     const primera = (f: typeof porUbicar) => f(mias)[0] ?? (completo ? f(grabaciones)[0] : undefined);
     const grabacion = primera(porUbicar);
     const ficha = primera(porAprobarFicha);
+    const vencidas = ventas ? cobros(ventas, localDateKey(new Date())).filter((x) => x.dias !== null && x.dias < 0) : [];
+    const debe = vencidas[0];
     setDecisiones(decisionesDeHoy({
       clientes: clients,
       vencen: accesosPorVencer(membresias),
@@ -66,6 +72,7 @@ export default function HoyScreen() {
         id: grabacion.id, nombre: grabacion.recording_name, fecha: grabacion.recorded_at, segundos: grabacion.duration_sec,
       },
       reportes,
+      cobro: debe && { id: debe.id, cliente: debe.cliente, monto: usd(debe.monto), dias: -debe.dias!, mas: vencidas.length - 1 },
       piezas,
       temaLunes: tema ? { indice: TEMAS_LUNES.findIndex((x) => x.nombre === tema.topic), nombre: tema.topic } : null,
     }));

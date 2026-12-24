@@ -30,6 +30,8 @@ import {
   fetchMentorAssignments, fetchMentorsList, fetchUserCheckIns, fetchUserDetail, fetchUserMentorship,
   type AdminMentorshipSession, type AdminMentorshipTask,
 } from '@/lib/admin/queries';
+import { fetchVentas } from '@/lib/admin/ventas';
+import { ventaDelCliente } from '@/lib/admin/ventasLogic';
 import { armarSesion, soloPreguntas, temasDe } from '@/lib/admin/prepararLogic';
 import type { AdminUserDetail } from '@/lib/admin/types';
 import { showAlert } from '@/lib/confirm';
@@ -43,6 +45,7 @@ import { deskWeek, mergeAutoPlan } from '@/lib/mentorDeskLogic';
 import { fetchUserExecution, updateTask, type ExecutionBundle } from '@/lib/mentorExecution';
 import { firstSessionBriefing, formatDay } from '@/lib/mentorPrepLogic';
 import { fetchTranscriptOfSession } from '@/lib/plaud';
+import { localDateKey } from '@/lib/utils';
 
 interface Datos {
   detalle: AdminUserDetail;
@@ -147,8 +150,18 @@ const cuenta = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 const primerNombre = (d: Datos) => d.detalle.name.trim().split(/\s+/)[0] || 'su perfil';
 
 // ─── Portada ─────────────────────────────────────────────────────────────────
-function Portada({ d, ir }: VistaProps) {
+function Portada({ id, d, ir }: VistaProps) {
   const esAdmin = useAdminRole() === 'admin';
+  const completo = useFullPanel();
+  const router = useRouter();
+  const [venta, setVenta] = useState<string | null>(null);
+  useEffect(() => {
+    if (!completo) return;
+    let vivo = true;
+    // Sin lectura no se muestra el renglón: nunca «no debe nada» por un fallo de red.
+    fetchVentas().then((v) => { if (vivo) setVenta(ventaDelCliente(v, id, localDateKey(new Date()))); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [completo, id]);
   const acuerdos = acuerdosDe(d);
   const hechos = acuerdos.filter((a) => a.hecho).length;
   const fichas = fichasDe(d.sesiones);
@@ -167,6 +180,7 @@ function Portada({ d, ir }: VistaProps) {
         },
         { titulo: 'Cómo está', detalle: esAdmin ? comoEsta(d.checkIns).titulo : 'Lo que registra cada día', onPress: () => ir('?v=como') },
         { titulo: 'Quién es', detalle: d.perfil?.current_goal || 'Lo que sabemos de su vida y su negocio', onPress: () => ir('?v=quien') },
+        ...(venta ? [{ titulo: 'Su compra', detalle: venta, onPress: () => router.push('/admin/tablero?v=cobros' as never) }] : []),
       ]} />
     </Paso>
   );
