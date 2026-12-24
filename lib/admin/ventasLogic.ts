@@ -30,6 +30,8 @@ export interface Llamada {
   vendido: number | null; pagado: number | null; seguimiento: string | null; programa_id: string | null;
   /** Su cuenta en la app. */
   user_id: string | null;
+  /** El closer que la atiende. null o ausente = solo la ve el panel completo. */
+  closer_id?: string | null;
 }
 export interface Cuota extends Partial<Intento> {
   id: string; call_id: string; nota: string | null; monto: number;

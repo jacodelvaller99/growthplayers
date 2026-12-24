@@ -10,7 +10,7 @@ const cita = (summary: string, invitados: string[], attachments: object[]) => ({
   summary, attendees: [yo, ...invitados.map((email) => ({ email }))], attachments, start: { dateTime: '2026-12-08T09:00:00-05:00' },
 });
 
-function correr(citas: object[], opciones: { falla?: boolean; actualizado?: Date; texto?: string; guardado?: Record<string, string> } = {}) {
+function correr(citas: object[], opciones: { falla?: boolean; actualizado?: Date; texto?: string; guardado?: Record<string, string>; que?: { sesiones: boolean; ventas: boolean } } = {}) {
   const enviados: Record<string, unknown>[] = [];
   const guardado = opciones.guardado ?? {};
   const mundo = {
@@ -33,7 +33,7 @@ function correr(citas: object[], opciones: { falla?: boolean; actualizado?: Date
     } },
   };
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  new Function(...Object.keys(mundo), `${meetScript('https://x/f', 'anon', 'enlace-1')}\nrevisar();`)(...Object.values(mundo));
+  new Function(...Object.keys(mundo), `${meetScript('https://x/f', 'anon', 'enlace-1', opciones.que)}\nrevisar();`)(...Object.values(mundo));
   return { sesiones: enviados.filter((e) => !e.latido), latidos: enviados.filter((e) => e.latido).length, guardado };
 }
 
@@ -58,6 +58,18 @@ describe('meetScript', () => {
       cita('One to one', ['a@x.com'], [{ fileId: 'v', title: 'One to one - Recording' }]),
     ]);
     expect(sesiones).toEqual([]);
+  });
+
+  it('un closer manda solo lo que dice venta o Polaris; nada personal ni mentorías', () => {
+    const citas = ['Llamada de venta - Ana', 'Diagnóstico Polaris', 'Venta de Mentoría: Leo', 'Consulta médica', 'Llamada con mi hermano', 'Inventario', 'One to one - Diony']
+      .map((t, i) => cita(t, [`p${i}@x.com`], [NOTAS(`v${i}`)]));
+    const venta = correr(citas, { que: { sesiones: false, ventas: true } }).sesiones;
+    expect(venta.map((s) => [s.file_id, s.venta])).toEqual([['v0', true], ['v1', true], ['v2', true]]);
+    // Quien hace las dos cosas: cada cita por su lado.
+    const ambas = correr(citas, { que: { sesiones: true, ventas: true } }).sesiones;
+    expect(ambas.map((s) => [s.file_id, s.venta])).toEqual([['v0', true], ['v1', true], ['v2', true], ['v6', false]]);
+    // El mentor de siempre no cambia: manda sus sesiones y nada queda marcado como venta.
+    expect(correr(citas).sesiones.every((s) => s.venta === false)).toBe(true);
   });
 
   it('una cita que se repite cada semana arrastra las notas: se mandan una vez', () => {

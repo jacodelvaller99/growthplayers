@@ -6,13 +6,18 @@
  * Privacidad: solo sale de Google una cita que (1) se llama como una sesión y
  * (2) tiene exactamente un invitado de fuera. Citas personales y reuniones de
  * equipo no se leen ni se envían.
+ *
+ * `que`: un mentor manda sesiones; un closer, llamadas de venta. Solo cuentan como venta las citas
+ * que lo dicen en el título: «consulta» o «llamada» a secas podrían ser personales.
  */
-export function meetScript(url: string, anonKey: string, token: string): string {
+export function meetScript(url: string, anonKey: string, token: string, que: { sesiones: boolean; ventas: boolean } = { sesiones: true, ventas: false }): string {
   return `// Polaris: envía tus sesiones uno a uno a la app. No compartas este texto.
 var URL_POLARIS = ${JSON.stringify(url)};
 var LLAVE = ${JSON.stringify(anonKey)};
 var ENLACE = ${JSON.stringify(token)};
 var ES_SESION = /one\\s*to\\s*one|1\\s*:\\s*1|uno\\s*a\\s*uno|mentor[ií]a|sesi[oó]n con/i;
+var ES_VENTA = /\\bventas?\\b|polaris/i;
+var MANDA_SESIONES = ${que.sesiones}, MANDA_VENTAS = ${que.ventas};
 var ES_NOTAS = /notas de gemini|notes by gemini|transcrip/i;
 
 // Ejecuta esta función una sola vez.
@@ -32,7 +37,9 @@ function revisar() {
       timeMax: ahora.toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: 250, pageToken: pagina
     });
     (r.items || []).forEach(function (cita) {
-      if (enviados >= 10 || !ES_SESION.test(cita.summary || '')) return;
+      var titulo = cita.summary || '', sesion = MANDA_SESIONES && ES_SESION.test(titulo);
+      var venta = MANDA_VENTAS && ES_VENTA.test(titulo) && (!sesion || /\\bventas?\\b/i.test(titulo));
+      if (enviados >= 10 || !(sesion || venta)) return;
       var fuera = (cita.attendees || []).filter(function (a) {
         return !a.resource && !/@polarisgrowthinstitute\\.com$/i.test(a.email || '') && !a.self;
       });
@@ -50,7 +57,7 @@ function revisar() {
           var nombre = archivo.getName();
           var f = /(\\d{4})\\/(\\d\\d)\\/(\\d\\d) (\\d\\d:\\d\\d) GMT([+-]\\d\\d:\\d\\d)/.exec(nombre);
           enviar({
-            file_id: id, title: cita.summary, email: fuera[0].email, text: texto,
+            file_id: id, venta: venta, title: cita.summary, email: fuera[0].email, text: texto,
             started_at: f ? f[1] + '-' + f[2] + '-' + f[3] + 'T' + f[4] + ':00' + f[5] : cita.start.dateTime
           });
           guardado.setProperty(id, '1');
