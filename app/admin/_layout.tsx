@@ -28,6 +28,7 @@ import { ModeSwitch } from '@/components/ModeSwitch';
 import { AiConsentBanner } from '@/components/AiConsentBanner';
 import { DESKTOP_MIN, useBreakpoint } from '@/hooks/use-breakpoint';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { leerCloser } from '@/hooks/use-closer';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { AdminRoleProvider } from '@/hooks/use-admin-role';
 import { intel } from '@/lib/supabase';
@@ -67,19 +68,23 @@ const NAV: NavItem[] = [
   {
     route: '/admin/negocio', label: 'Negocio', icon: 'insights', completo: true,
     incluye: [
-      '/admin/accesos', '/admin/tablero', '/admin/ventas', '/admin/traccion', '/admin/membresias', '/admin/semana', '/admin/mission-control',
+      '/admin/accesos', '/admin/closers', '/admin/tablero', '/admin/ventas', '/admin/traccion', '/admin/membresias', '/admin/semana', '/admin/mission-control',
       '/admin/mentores', '/admin/inteligencia', '/admin/biometria', '/admin/memoria', '/admin/ranking', '/admin/copilot',
     ],
   },
   { route: '/admin/buscar', label: 'Buscar', icon: 'search' },
 ];
 
+// El rango closer: en el admin, esto y nada más. Lo que no esté aquí ni se dibuja.
+const NAV_VENTAS: NavItem = { route: '/admin/tablero', label: 'Ventas', icon: 'insights' };
+const NAV_CLOSER: NavItem[] = [NAV_VENTAS, { route: '/admin/conectar', label: 'Mis reuniones', corto: 'Reuniones', icon: 'mic' }];
+
 /** Lo que abre quien no tiene panel completo (la base impone los datos; esto, las pantallas). */
 const RUTAS_SIMPLES = ['/admin/cliente/', '/admin/mentor/', '/admin/grabacion/', '/admin/conectar'];
 const PANTALLAS_SIMPLES = NAV.filter((n) => !n.completo).map((n) => n.route);
 
-function seccionDe(pathname: string): string {
-  const n = NAV.find((x) => x.route === pathname || (x.incluye ?? []).some((r) => pathname.startsWith(r)));
+function seccionDe(pathname: string, items: NavItem[]): string {
+  const n = items.find((x) => x.route === pathname || (x.incluye ?? []).some((r) => pathname.startsWith(r)));
   return n?.route ?? '/admin/buscar';
 }
 
@@ -89,7 +94,7 @@ function Sidebar({ items, collapsed, onToggle }: { items: NavItem[]; collapsed: 
   const insets = useSafeAreaInsets();
   const { mode } = useAppTheme();
 
-  const activa = seccionDe(pathname);
+  const activa = seccionDe(pathname, items);
 
   return (
     <View style={[
@@ -163,7 +168,7 @@ function AdminBottomNav({ items }: { items: NavItem[] }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { mode } = useAppTheme();
-  const activa = seccionDe(pathname);
+  const activa = seccionDe(pathname, items);
   return (
     <View style={[s.bottomNav, { paddingBottom: Math.max(insets.bottom, spacing.xs) }]}>
       {!IS_WEB && <BlurView intensity={80} tint={mode === 'light' ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
@@ -227,7 +232,7 @@ function StaffTopBar({ topInset }: { topInset: number }) {
 
 // 'admin' = panel completo (profiles.full_admin_panel); 'simple' = admin sin
 // el flag, trabaja como mentor (vista de mentorías) con permisos de admin.
-type GateState = 'loading' | 'denied' | 'admin' | 'simple' | 'mentor';
+type GateState = 'loading' | 'denied' | 'admin' | 'simple' | 'mentor' | 'closer';
 
 export default function AdminLayout() {
   const router = useRouter();
@@ -235,6 +240,8 @@ export default function AdminLayout() {
   const insets = useSafeAreaInsets();
   const { userId, isLoaded } = useLifeFlow();
   const [gate, setGate] = useState<GateState>('loading');
+  // Un mentor o admin sin panel completo también puede vender: gana Ventas en su menú.
+  const [vende, setVende] = useState(false);
   // "Verificando" eterno es un callejon sin salida con mejor letra. Si a los
   // 12s no se resolvio -- token caducado, red caida, RLS mal aplicada -- hay
   // que DECIRLO y dar salida, no dejar a alguien mirando la misma linea.
@@ -277,8 +284,19 @@ export default function AdminLayout() {
         return; // mantener loading; nunca conceder acceso ante error
       }
       const row = data as { is_admin?: boolean; is_mentor?: boolean; full_admin_panel?: boolean } | null;
-      if (row?.is_admin === true) { setGate(row.full_admin_panel === true ? 'admin' : 'simple'); return; }
-      if (row?.is_mentor === true) { setGate('mentor'); return; }
+      if (row?.is_admin === true && row.full_admin_panel === true) { setGate('admin'); return; }
+      const equipo = row?.is_admin === true ? 'simple' : row?.is_mentor === true ? 'mentor' : null;
+      if (equipo) setGate(equipo);
+      let closer = false;
+      try { closer = await leerCloser(userId); } catch (e) {
+        logSilentError('admin._layout.closer', e);
+        if (!cancelled && attempt < 1) setTimeout(() => { if (!cancelled) check(attempt + 1); }, 1200);
+        return; // sin confirmar no se concede ni se niega
+      }
+      if (cancelled) return;
+      setVende(closer);
+      if (equipo) return;
+      if (closer) { setGate('closer'); return; }
       setGate('denied');
       router.replace('/(tabs)/comando' as never);
     };
@@ -291,12 +309,14 @@ export default function AdminLayout() {
   // pantallas de trabajo; cualquier otra ruta admin vuelve a Hoy. Efecto
   // SEPARADO del de arriba: reacciona a cada cambio de `pathname` (Expo Router
   // mantiene este _layout montado, solo cambia lo que pinta <Slot/>).
+  const pantallaDeCloser = NAV_CLOSER.some((n) => n.route === pathname);
   useEffect(() => {
+    if (gate === 'closer' && !pantallaDeCloser) { router.replace('/admin/tablero' as never); return; }
     if (gate !== 'mentor' && gate !== 'simple') return;
-    const allowed = PANTALLAS_SIMPLES.includes(pathname) || RUTAS_SIMPLES.some((r) => pathname.startsWith(r))
+    const allowed = (vende && pantallaDeCloser) || PANTALLAS_SIMPLES.includes(pathname) || RUTAS_SIMPLES.some((r) => pathname.startsWith(r))
       || (gate === 'simple' && pathname === '/admin/claves'); // Claves: admins, nunca mentores
     if (!allowed) router.replace('/admin' as never);
-  }, [gate, pathname, router]);
+  }, [gate, pathname, router, vende, pantallaDeCloser]);
 
   // Ni una ni otra puede ser una pantalla en negro.
   //
@@ -319,16 +339,17 @@ export default function AdminLayout() {
   if (gate === 'denied') return <AdminGateState texto="SIN ACCESO · VOLVIENDO A COMANDO" />;
 
   const completo = gate === 'admin';
-  const items = NAV.filter((n) => completo || !n.completo);
+  const items = gate === 'closer' ? NAV_CLOSER
+    : [...NAV.filter((n) => completo || !n.completo), ...(vende && !completo ? [NAV_VENTAS] : [])];
   return (
-    <AdminRoleProvider role={gate === 'mentor' ? 'mentor' : 'admin'} fullPanel={completo}>
+    <AdminRoleProvider role={gate === 'mentor' || gate === 'closer' ? gate : 'admin'} fullPanel={completo}>
       <View style={showSidebar ? s.webRoot : s.mobileRoot}>
         {showSidebar
           ? <Sidebar items={items} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed((c) => !c)} />
           : <StaffTopBar topInset={insets.top} />}
         <View style={showSidebar ? s.webContent : s.mobileContent}>
-          <AiConsentBanner />
-          <Slot />
+          {gate !== 'closer' && <AiConsentBanner />}
+          {(gate !== 'closer' || pantallaDeCloser) && <Slot />}
         </View>
         {!showSidebar && <AdminBottomNav items={items} />}
       </View>

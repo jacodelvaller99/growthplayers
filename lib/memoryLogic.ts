@@ -380,8 +380,8 @@ export interface ClientBoardRow {
  */
 const INTERNAL_DOMAINS = /@(polarisgrowthinstitute\.com|apple\.com|test\.com|pruebas\.com|polaris\.dev|polaris\.com|claude\.com|web-library\.net)$/i;
 const INTERNAL_NAMES = /(^|[^a-záéíóúñ])(qa|test|testapple|prueba|pruebas|apple review|operador)([^a-záéíóúñ]|$)|qa\b/i;
-export function isInternalAccount(u: { name?: string | null; email?: string | null; is_admin?: boolean; is_mentor?: boolean }): boolean {
-  return !!u.is_admin || !!u.is_mentor || INTERNAL_DOMAINS.test(u.email ?? '') || INTERNAL_NAMES.test(u.name ?? '') || !(u.name ?? '').trim();
+export function isInternalAccount(u: { name?: string | null; email?: string | null; is_admin?: boolean; is_mentor?: boolean; is_closer?: boolean }): boolean {
+  return !!u.is_admin || !!u.is_mentor || !!u.is_closer || INTERNAL_DOMAINS.test(u.email ?? '') || INTERNAL_NAMES.test(u.name ?? '') || !(u.name ?? '').trim();
 }
 
 /** Junta por cliente lo del periodo. Primero quien tiene vencidas, luego lo más reciente. */

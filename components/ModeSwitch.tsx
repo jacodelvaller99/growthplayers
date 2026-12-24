@@ -13,23 +13,26 @@ import * as Haptics from 'expo-haptics';
 
 import { Fonts, palette } from '@/constants/theme';
 import { useAdminRole } from '@/hooks/use-admin-role';
+import { useCloser } from '@/hooks/use-closer';
 import { useStaffRole } from '@/hooks/useIsAdmin';
 
 export function ModeSwitch({ current, style }: { current: 'client' | 'staff'; style?: StyleProp<ViewStyle> }) {
   const router = useRouter();
   const staff = useStaffRole();
+  const vende = useCloser();
   // Dentro de /admin el portero ya confirmó el rol: ahí nunca se esconde.
   const gateRole = useAdminRole();
   const isAdmin = gateRole ? gateRole === 'admin' : staff.isAdmin;
   const isMentor = gateRole ? gateRole === 'mentor' : staff.isMentor;
-  if (!isAdmin && !isMentor) return null;
+  const isCloser = gateRole ? gateRole === 'closer' : !isAdmin && !isMentor && vende === true;
+  if (!isAdmin && !isMentor && !isCloser) return null;
 
-  const staffLabel = isAdmin ? 'ADMIN' : 'MENTOR';
+  const staffLabel = isAdmin ? 'ADMIN' : isCloser ? 'VENTAS' : 'MENTOR';
   const go = (to: 'client' | 'staff') => {
     if (to === current) return;
     if (Platform.OS !== 'web') Haptics.selectionAsync();
     if (to === 'client') router.replace('/(tabs)/comando' as never);
-    else router.push('/admin' as never);
+    else router.push((isCloser ? '/admin/tablero' : '/admin') as never);
   };
 
   return (

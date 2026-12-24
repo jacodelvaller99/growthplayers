@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import React from 'react';
 
 import { contratoHtml, dolares, enLetras, faltaEnContrato, fechaLarga, llenarContrato, type DatosContrato } from '@/lib/admin/contratoLogic';
+import { leerGuia, mensajesParaGuia, SECCIONES } from '@/lib/admin/guiaVentasLogic';
 import {
   CIERRE_VACIO, cobros, cuando, datosDelCierre, enPeriodo, esFecha, faltaEnCierre, fechasDe, leerMonto, llamadasCsv, llamadasDe, pct, resumen, tasas, sumar, usd,
   ventaDelCliente, type Cierre, type Cuota, type Llamada, type Ventas,
@@ -15,6 +16,14 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/hooks/use-lifeflow', () => ({ useLifeFlow: () => ({ userId: 'yo', state: { profile: { name: 'Equipo' } } }) }));
 jest.mock('@/lib/supabase', () => ({ supabase: {}, intel: {} }));
+let mockPanel = true;
+jest.mock('@/hooks/use-admin-role', () => ({ useFullPanel: () => mockPanel }));
+const mockClosers = jest.fn(async () => [] as unknown[]);
+const mockAsignar = jest.fn();
+const mockGuias = jest.fn(async () => [] as unknown[]);
+const mockAprobar = jest.fn();
+const mockGrabadas = jest.fn(async () => [] as unknown[]);
+jest.mock('@/lib/admin/queries', () => ({ fetchSaleCalls: () => mockGrabadas() }));
 const mockFetch = jest.fn();
 const mockCerrar = jest.fn();
 const mockDeshacer = jest.fn();
@@ -25,7 +34,8 @@ const mockIntento = jest.fn();
 const mockUnir = jest.fn();
 const mockFirmado = jest.fn();
 jest.mock('@/lib/admin/ventas', () => ({
-  fetchVentas: () => mockFetch(), cerrarLlamada: (...a: unknown[]) => mockCerrar(...a),
+  fetchVentas: (...a: unknown[]) => mockFetch(...a), fetchClosers: () => mockClosers(), asignarCloser: (...a: unknown[]) => mockAsignar(...a),
+  fetchGuias: () => mockGuias(), escribirGuia: jest.fn(), aprobarGuia: (...a: unknown[]) => mockAprobar(...a), cerrarLlamada: (...a: unknown[]) => mockCerrar(...a),
   deshacerLlamada: (...a: unknown[]) => mockDeshacer(...a), marcarCobrada: (...a: unknown[]) => mockCobrada(...a),
   anotarIntento: (...a: unknown[]) => mockIntento(...a), armarCuotas: (...a: unknown[]) => mockArmar(...a), guardarContrato: (...a: unknown[]) => mockContrato(...a), marcarFirmado: (...a: unknown[]) => mockFirmado(...a), borrarContrato: jest.fn(), unirCuenta: (...a: unknown[]) => mockUnir(...a),
 }));
@@ -377,4 +387,64 @@ it('Cobros: anota el intento con su motivo y se puede deshacer', async () => {
   expect(mockIntento).toHaveBeenLastCalledWith('q', 1, { intentos: 2, ultimo_intento: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), que_paso: 'no_contesta' });
   await act(async () => { fireEvent.press(screen.getByLabelText('Deshacer intento')); });
   expect(mockIntento).toHaveBeenLastCalledWith('q', 2, { intentos: 1, ultimo_intento: '2026-02-01', que_paso: 'prometio' });
+});
+
+describe('rango closer', () => {
+  const SECCIONES_OK = Object.fromEntries(SECCIONES.map(([k]) => [k, `Texto de ${k}`]));
+  const GUIA = { id: 'g', secciones: SECCIONES_OK, llamadas: 12, estado: 'aprobada', created_at: '2026-12-24T12:00:00Z', aprobada_at: '2026-12-24T12:00:00Z' };
+  const datos = V({ campanas: [camp('c')], llamadas: [venta('a', 100, 40, { cliente: 'Ana Prueba', campana_id: 'c', user_id: 'u' })], cuotas: [cuota('q', 'a', 60, { vence: '2027-01-01' })],
+    contratos: [{ id: 'k', call_id: 'a', cliente: 'Ana Prueba', programa: 'P', valor: 100, fecha: '2026-12-24', texto: 't', drive_url: null, firmado: false }] });
+  const abrir = async (v: string) => { mockParams = { v }; render(<Pantalla />); await waitFor(() => expect(screen.queryByText('Leyendo las ventas…')).toBeNull()); };
+  beforeEach(() => { mockPanel = false; mockFetch.mockResolvedValue(datos); mockGuias.mockResolvedValue([]); mockGrabadas.mockResolvedValue([]); mockClosers.mockResolvedValue([]); });
+  afterEach(() => { mockPanel = true; });
+
+  it('pide solo lo suyo y no ve campañas, ni la salida a Negocio', async () => {
+    await abrir('resumen');
+    expect(mockFetch).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByText('Qué campaña trajo la plata')).toBeNull();
+    expect(screen.queryByLabelText('Volver a Negocio')).toBeNull();
+    expect(screen.getByLabelText('Qué decir')).toBeTruthy();
+  });
+  it('ve sus cobros, pero no confirma dinero', async () => {
+    await abrir('cobros');
+    expect(screen.getByText('Ana Prueba')).toBeTruthy();
+    for (const x of ['Marcar cobrada', 'Anotar intento']) expect(screen.queryByLabelText(x)).toBeNull();
+  });
+  it('ve su contrato, pero no lo firma ni abre la ficha del cliente', async () => {
+    await abrir('contratos');
+    expect(screen.getByLabelText('Guardar PDF')).toBeTruthy();
+    for (const x of ['Marcar firmado', 'Abrir su ficha', 'Darle su cuenta']) expect(screen.queryByLabelText(x)).toBeNull();
+  });
+  it('lee la guía aprobada y no puede escribir otra', async () => {
+    mockGuias.mockResolvedValue([GUIA]);
+    await abrir('guia');
+    expect(await screen.findByText('Texto de APERTURA')).toBeTruthy();
+    expect(screen.queryByLabelText('Escribir otra con las llamadas')).toBeNull();
+    expect(mockGrabadas).not.toHaveBeenCalled();
+  });
+  it('el panel corrige el borrador y aprueba lo corregido', async () => {
+    mockPanel = true;
+    mockGuias.mockResolvedValue([{ ...GUIA, estado: 'borrador', aprobada_at: null }]);
+    await abrir('guia');
+    fireEvent.changeText(await screen.findByLabelText('Cómo empezar'), 'Hola, ¿cómo estás?');
+    await act(async () => { fireEvent.press(screen.getByLabelText('APROBAR PARA LOS CLOSERS')); });
+    expect(mockAprobar).toHaveBeenCalledWith('g', { ...SECCIONES_OK, APERTURA: 'Hola, ¿cómo estás?' });
+  });
+  it('el panel le pasa una llamada a un closer; el que ya no entra no se ofrece', async () => {
+    mockPanel = true;
+    mockFetch.mockResolvedValue(V({ llamadas: [ll('x', { cliente: 'Beto', asistio: 'si', oferta: true, resultado: 'seg', seguimiento: '2027-01-01' })] }));
+    mockClosers.mockResolvedValue([{ user_id: 'c1', nombre: 'Closer Uno', activo: true }, { user_id: 'c2', nombre: 'Closer Dos', activo: false }]);
+    await abrir('llamadas');
+    fireEvent.press(await screen.findByLabelText('Pasar a un closer'));
+    expect(screen.queryByLabelText('Closer Dos')).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Closer Uno')); });
+    expect(mockAsignar).toHaveBeenCalledWith('x', 'c1');
+  });
+  it('a la IA van las llamadas sin nombres, y una guía a medias no sirve', () => {
+    const m = mensajesParaGuia([{ summary: 'Rodrigo dice que lo piensa', nombre: 'Rodrigo' }]);
+    expect(m[1]!.content).not.toContain('Rodrigo');
+    const salida = SECCIONES.map(([k]) => `===${k}===\nRodrigo, algo`).join('\n');
+    expect(leerGuia(salida, ['Rodrigo'])!.LIMITE).not.toContain('Rodrigo');
+    expect(leerGuia(salida.replace('===LIMITE===', ''), [])).toBeNull();
+  });
 });

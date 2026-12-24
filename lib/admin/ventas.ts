@@ -1,6 +1,8 @@
 /** Tablero de ventas — leer y escribir (tablas sales_*, solo panel completo). Nada de Go High Level. */
 import { createUserProfile } from '@/lib/admin/actions';
 import { datosDelCierre, type Campana, type Cierre, type Contrato, type Cuota, type Intento, type Llamada, type Programa, type Ventas } from '@/lib/admin/ventasLogic';
+import { leerGuia, mensajesParaGuia, type Guia, type LlamadaGrabada } from '@/lib/admin/guiaVentasLogic';
+import { streamAnthropic } from '@/lib/anthropic';
 import { generateUUID } from '@/lib/analytics';
 import { supabase } from '@/lib/supabase';
 import { localDateKey } from '@/lib/utils';
@@ -19,10 +21,16 @@ async function todas<T>(tabla: string): Promise<T[]> {
   }
 }
 
-/** Lanza si algo no carga: «no hay ventas» y «no se pudieron leer» se dicen distinto. */
-export async function fetchVentas(): Promise<Ventas> {
+/** De la campaña, un closer solo recibe el nombre: lo que costó no sale de la base. */
+async function campanasCloser(): Promise<Campana[]> {
+  const { data } = await db.rpc('campanas_closer').throwOnError();
+  return (data ?? []).map((c: { id: string; nombre: string }) => ({ ...c, inversion: null, contactos: null }));
+}
+
+/** Lanza si algo no carga: «no hay ventas» y «no se pudieron leer» se dicen distinto. A un closer la base le da solo lo suyo. */
+export async function fetchVentas(closer = false): Promise<Ventas> {
   const [campanas, llamadas, cuotas, programas, contratos, plantilla] = await Promise.all([
-    todas<Campana>('sales_campaigns'), todas<Llamada>('sales_calls'), todas<Cuota>('sales_installments'),
+    closer ? campanasCloser() : todas<Campana>('sales_campaigns'), todas<Llamada>('sales_calls'), todas<Cuota>('sales_installments'),
     todas<Programa>('sales_programs'), todas<Contrato>('sales_contracts'), todas<{ texto: string }>('sales_contract_template'),
   ]);
   return {
@@ -101,4 +109,56 @@ export async function marcarFirmado(id: string, firmado: boolean): Promise<void>
 export async function borrarContrato(id: string): Promise<void> {
   const { data } = await db.from('sales_contracts').delete().eq('id', id).eq('firmado', false).select('id').throwOnError();
   if (!data?.length) throw new Error('ese contrato ya no se puede borrar');
+}
+
+export interface CloserFila { user_id: string; nombre: string; activo: boolean }
+
+export async function fetchClosers(): Promise<CloserFila[]> {
+  const { data } = await db.from('sales_closers').select('user_id, nombre, activo').order('nombre').throwOnError();
+  return data ?? [];
+}
+
+/** true si la cuenta es nueva. A quien ya tenía cuenta no se le toca la contraseña ni lo demás que usa. */
+export async function agregarCloser(p: { adminId: string; nombre: string; correo: string; clave: string }): Promise<boolean> {
+  const email = p.correo.trim().toLowerCase(), nombre = p.nombre.trim();
+  const { data } = await db.from('user_profiles').select('user_id').eq('email', email).limit(1).throwOnError();
+  const ya: string | undefined = data?.[0]?.user_id;
+  if (ya) {
+    const { data: antes } = await db.from('sales_closers').update({ activo: true, nombre }).eq('user_id', ya).select('user_id').throwOnError();
+    if (!antes?.length) await db.from('sales_closers').insert({ user_id: ya, nombre }).throwOnError();
+    return false;
+  }
+  const r = await createUserProfile({ adminId: p.adminId, email, name: nombre, password: p.clave, tier: 'premium' }); // usa toda la app
+  if (!r.success || !r.userId) throw new Error(r.error ?? 'no se pudo crear la cuenta');
+  await db.from('sales_closers').insert({ user_id: r.userId, nombre, solo_closer: true }).throwOnError();
+  return true;
+}
+
+export async function activarCloser(id: string, activo: boolean): Promise<void> {
+  const { data } = await db.from('sales_closers').update({ activo }).eq('user_id', id).select('user_id').throwOnError();
+  if (!data?.length) throw new Error('ese closer ya no existe');
+}
+
+/** null = vuelve a ser solo del panel completo. */
+export async function asignarCloser(llamada: string, closer: string | null): Promise<void> {
+  const { data } = await db.from('sales_calls').update({ closer_id: closer }).eq('id', llamada).select('id').throwOnError();
+  if (!data?.length) throw new Error('esa llamada ya no existe');
+}
+
+/** La más nueva primero. A un closer la base solo le entrega las aprobadas. */
+export async function fetchGuias(): Promise<Guia[]> {
+  const { data } = await db.from('sales_guides').select('*').order('created_at', { ascending: false }).limit(20).throwOnError();
+  return data ?? [];
+}
+
+export async function escribirGuia(llamadas: LlamadaGrabada[]): Promise<void> {
+  const secciones = leerGuia(await streamAnthropic(mensajesParaGuia(llamadas), () => {}, undefined, 120_000), llamadas.map((l) => l.nombre));
+  if (!secciones) throw new Error('la IA respondió incompleto');
+  await db.from('sales_guides').insert({ secciones, llamadas: Math.min(llamadas.length, 15) }).throwOnError();
+}
+
+export async function aprobarGuia(id: string, secciones: Record<string, string>): Promise<void> {
+  const { data } = await db.from('sales_guides').update({ secciones, estado: 'aprobada', aprobada_at: new Date().toISOString() })
+    .eq('id', id).eq('estado', 'borrador').select('id').throwOnError();
+  if (!data?.length) throw new Error('esa guía ya se aprobó');
 }

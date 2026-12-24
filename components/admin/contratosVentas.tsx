@@ -5,6 +5,7 @@ import { Linking, Platform, Text, View } from 'react-native';
 
 import { Boton, Campo, Discreto, Nota } from '@/components/admin/paso';
 import { Fecha, fechaCorta, Franja, Opciones, s, Titulo } from '@/components/admin/tableroVentas';
+import { useFullPanel } from '@/hooks/use-admin-role';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { contratoHtml, faltaEnContrato, llenarContrato, sinMarcas, type DatosContrato } from '@/lib/admin/contratoLogic';
 import { borrarContrato, guardarContrato, marcarFirmado, unirCuenta } from '@/lib/admin/ventas';
@@ -91,6 +92,7 @@ export function Contratos({ ventas, recargar, abierta, abrir }: {
   const [cuenta, setCuenta] = useState<{ contrato: string; correo: string } | null>(null);
   const router = useRouter();
   const { userId } = useLifeFlow();
+  const panel = useFullPanel();
   const ventaDe = new Map(ventas.llamadas.map((l) => [l.id, l]));
 
   const conContrato = new Set(ventas.contratos.map((c) => c.call_id));
@@ -157,14 +159,14 @@ export function Contratos({ ventas, recargar, abierta, abrir }: {
               </Text>
               <View style={s.acciones}>
                 <Discreto label={c.drive_url ? 'Abrir en Drive' : 'Guardar PDF'} onPress={() => ver(c)} />
-                <Discreto label={c.firmado ? 'Quitar firma' : 'Marcar firmado'} disabled={ocupado}
-                  onPress={() => cambiar(() => marcarFirmado(c.id, !c.firmado), 'No se guardó el cambio. Inténtalo de nuevo.')} />
+                {panel && <Discreto label={c.firmado ? 'Quitar firma' : 'Marcar firmado'} disabled={ocupado}
+                  onPress={() => cambiar(() => marcarFirmado(c.id, !c.firmado), 'No se guardó el cambio. Inténtalo de nuevo.')} />}
                 {c.id === hecho && c.firmado === false && (
                   <Discreto label="Deshacer" disabled={ocupado}
                     onPress={() => cambiar(async () => { await borrarContrato(c.id); setHecho(null); }, 'No se pudo deshacer. El contrato sigue guardado.')} />
                 )}
-                {suya?.user_id && <Discreto label="Abrir su ficha" onPress={() => router.push(`/admin/cliente/${suya.user_id}` as never)} />}
-                {suya && !suya.user_id && c.firmado && cuenta?.contrato !== c.id && (
+                {panel && suya?.user_id && <Discreto label="Abrir su ficha" onPress={() => router.push(`/admin/cliente/${suya.user_id}` as never)} />}
+                {panel && suya && !suya.user_id && c.firmado && cuenta?.contrato !== c.id && (
                   <Discreto label="Darle su cuenta" onPress={() => { setCuenta({ contrato: c.id, correo: '' }); setAviso(''); }} disabled={ocupado} />
                 )}
               </View>
