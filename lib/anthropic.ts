@@ -19,11 +19,13 @@ export async function streamAnthropic(
   messages: ChatMessage[],
   onChunk: (delta: string) => void,
   signal?: AbortSignal,
+  /** Tope total. El de siempre alcanza para un chat, no para un texto largo. */
+  totalMs?: number,
 ): Promise<string> {
   if (!ENV.aiProxyUrl) {
     throw new Error('Claude requiere ai-proxy (EXPO_PUBLIC_AI_PROXY_URL no configurada).');
   }
-  const guard = createStreamGuard(signal);
+  const guard = createStreamGuard(signal, { totalMs });
   try {
     const { proxyChatFetch } = await import('./aiProxy');
     const response = await proxyChatFetch('anthropic', messages, guard.signal);

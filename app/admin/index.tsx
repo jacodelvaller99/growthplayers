@@ -10,16 +10,18 @@ import { TEMAS_LUNES } from '@/data/fabrica';
 import { useAdminRole, useFullPanel } from '@/hooks/use-admin-role';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { buildBoard } from '@/lib/admin/boardLogic';
+import { fetchPiezas } from '@/lib/admin/contenido';
 import { accesosPorVencer, decisionesDeHoy, type Decision } from '@/lib/admin/flujoLogic';
 import {
-  countPendingReports, fetchAllMemberships, fetchMentorBoard, fetchPeriodSummaries,
+  countPendingReports, fetchAllMemberships, fetchMentorBoard, fetchLoHablado,
 } from '@/lib/admin/queries';
-import { topicTrend } from '@/lib/memoryLogic';
 import { fetchExecutionDashboard } from '@/lib/mentorExecution';
 import { fetchPlaudImports, porAprobarFicha, porUbicar } from '@/lib/plaud';
 
 // Lo que se dejó para después sigue así al volver a Hoy; se olvida al recargar.
-const saltadas = new Set<string>();
+// La pantalla lee la copia en estado: el React Compiler memoiza lo que no depende
+// de estado o props, y leyendo este Set directo el botón no cambiaba nada.
+const recordadas = new Set<string>();
 
 export default function HoyScreen() {
   const router = useRouter();
@@ -28,17 +30,18 @@ export default function HoyScreen() {
   const completo = useFullPanel();
   const [decisiones, setDecisiones] = useState<Decision[] | null>(null);
   const [sinClientes, setSinClientes] = useState(false);
-  const [, repintar] = useState(0);
+  const [saltadas, setSaltadas] = useState(() => new Set(recordadas));
 
   const load = useCallback(async () => {
     const vacio = Promise.resolve([] as never[]);
-    const [tablero, ejecucion, membresias, grabaciones, reportes, resumenes] = await Promise.all([
+    const [tablero, ejecucion, membresias, grabaciones, reportes, hablado, piezas] = await Promise.all([
       fetchMentorBoard(),
       fetchExecutionDashboard().catch(() => []),
       completo ? fetchAllMemberships('active') : vacio,
       fetchPlaudImports(200),
       completo ? countPendingReports() : Promise.resolve(0),
-      completo ? fetchPeriodSummaries(30) : vacio,
+      completo ? fetchLoHablado().catch(() => null) : null,
+      completo ? fetchPiezas().catch(() => []) : vacio,
     ]);
     setSinClientes(tablero.length === 0);
     // Un admin con clientes propios ve primero a los suyos.
@@ -47,7 +50,7 @@ export default function HoyScreen() {
       esAdmin && mios.length > 0 ? mios : tablero,
       new Map(ejecucion.map((r) => [r.user_id, { attention: r.attention, overdue: r.overdue, topReason: r.topReason }])),
     );
-    const tema = topicTrend(resumenes, []).find((t) => t.count > 1 && t.topic !== 'Duelo y pérdidas' /* pide avisar antes y otra persona del equipo */ && TEMAS_LUNES.some((x) => x.nombre === t.topic));
+    const tema = hablado?.temas.semana.find((t) => (t.de === 'semana' || t.de === 'mes') && t.topic !== 'Duelo y pérdidas' /* pide avisar antes y otra persona del equipo */ && TEMAS_LUNES.some((x) => x.nombre === t.topic));
     // Primero las sesiones que dio uno mismo; las demás, solo con el panel completo.
     const mias = grabaciones.filter((g) => g.mentor_id === userId);
     const primera = (f: typeof porUbicar) => f(mias)[0] ?? (completo ? f(grabaciones)[0] : undefined);
@@ -63,6 +66,7 @@ export default function HoyScreen() {
         id: grabacion.id, nombre: grabacion.recording_name, fecha: grabacion.recorded_at, segundos: grabacion.duration_sec,
       },
       reportes,
+      piezas,
       temaLunes: tema ? { indice: TEMAS_LUNES.findIndex((x) => x.nombre === tema.topic), nombre: tema.topic } : null,
     }));
   }, [completo, esAdmin, userId]);
@@ -93,7 +97,7 @@ export default function HoyScreen() {
             {completo && <Discreto label="Ver la semana" onPress={() => router.push('/admin/semana' as never)} />}
             <Discreto label="Ver mis clientes" onPress={() => router.push('/admin/clientes' as never)} />
             {decisiones.length > 0 && (
-              <Discreto label="Volver a empezar" onPress={() => { saltadas.clear(); setDecisiones(null); load(); }} />
+              <Discreto label="Volver a empezar" onPress={() => { recordadas.clear(); setSaltadas(new Set()); setDecisiones(null); load(); }} />
             )}
           </>
         }
@@ -101,7 +105,7 @@ export default function HoyScreen() {
     );
   }
 
-  const saltar = () => { saltadas.add(d.id); repintar((n) => n + 1); };
+  const saltar = () => { recordadas.add(d.id); setSaltadas(new Set(recordadas)); };
   return (
     <Paso
       oro
@@ -114,7 +118,7 @@ export default function HoyScreen() {
           onPress={saltar}
         />
       }>
-      <Boton label={d.boton} onPress={() => { if (d.bastaConVer) saltadas.add(d.id); router.push(d.ruta as never); }} />
+      <Boton label={d.boton} onPress={() => { if (d.bastaConVer) saltar(); router.push(d.ruta as never); }} />
     </Paso>
   );
 }

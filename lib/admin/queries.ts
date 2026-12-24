@@ -15,6 +15,7 @@ import { localDateKey } from '@/lib/utils';
 import { supabase, intel, mem } from '@/lib/supabase';
 import { POLARIS_MODULES } from '@/data/modules';
 import type { BoardSourceClient } from '@/lib/admin/boardLogic';
+import { isInternalAccount, temasHablados } from '@/lib/memoryLogic';
 import { logSilentError } from '@/lib/observability';
 import { TIER_ORDER } from '@/constants/subscriptions';
 import {
@@ -71,6 +72,7 @@ export async function fetchUserMemory(userId: string): Promise<UserMemoryBundle>
 export interface PeriodSummary {
   user_id: string;
   source_type: string;
+  source_id?: string | null;
   summary: string | null;
   key_topics: string[] | null;
   emotional_tone: string | null;
@@ -80,42 +82,92 @@ export interface PeriodSummary {
 /** Resúmenes de TODOS los clientes en los últimos `days` días (RLS admin). Degrada a []. */
 export async function fetchPeriodSummaries(days: number): Promise<PeriodSummary[]> {
   try {
-    const since = new Date(Date.now() - days * 86_400_000).toISOString();
-    const { data } = await mem.summaries()
-      .select('user_id,source_type,summary,key_topics,emotional_tone,created_at')
-      .gte('created_at', since)
-      .order('created_at', { ascending: false })
-      .limit(600);
-    // Sesiones de Plaud de clientes sin cuenta: viven en plaud_imports (solo admin).
-    // user_id = 'plaud:<nombre>' para que cuenten como clientes distintos.
-    const { data: loose } = await supa.from('plaud_imports')
-      .select('client_label,plaud_summary,topics,recorded_at')
-      .is('matched_user_id', null).eq('kind', 'session').not('topics', 'is', null)
-      .gte('recorded_at', since).limit(300);
-    const extra: PeriodSummary[] = ((loose ?? []) as any[]).map((r) => ({
-      user_id: `plaud:${r.client_label ?? 'sin nombre'}`,
-      source_type: 'plaud',
-      // Fuera la cabecera de Plaud (fecha, lugar, cliente): el brief solo lee el inicio.
-      summary: String(r.plaud_summary ?? '').replace(/^\s*(>|#)?\s*\**(Fecha|Ubicaci[oó]n|Lugar|Cliente).*$/gim, '').trim(),
-      key_topics: r.topics,
-      emotional_tone: null,
-      created_at: r.recorded_at,
-    }));
-    return [...((data ?? []) as PeriodSummary[]), ...extra];
+    return await leerResumenes(days);
   } catch (e) {
     logSilentError('admin.fetchPeriodSummaries', e);
     return [];
   }
 }
 
+/** Lo mismo, pero si no se pudo leer lanza: «no hay» y «no cargó» no son lo mismo. */
+async function leerResumenes(days: number, soloSesiones = false): Promise<PeriodSummary[]> {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  let q = mem.summaries()
+    .select('user_id,source_type,source_id,summary,key_topics,emotional_tone,created_at')
+    .gte('created_at', since);
+  if (soloSesiones) q = q.in('source_type', ['plaud', 'mentorship']);
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(soloSesiones ? 1000 : 600);
+  if (error) throw error;
+  // Sesiones de Plaud de clientes sin cuenta: viven en plaud_imports (solo admin).
+  // user_id = 'plaud:<nombre>' para que cuenten como clientes distintos.
+  const { data: loose } = await supa.from('plaud_imports')
+    .select('client_label,plaud_summary,topics,recorded_at')
+    .is('matched_user_id', null).eq('kind', 'session').not('topics', 'is', null)
+    .gte('recorded_at', since).limit(300);
+  const extra: PeriodSummary[] = ((loose ?? []) as any[]).map((r) => ({
+    user_id: `plaud:${r.client_label ?? 'sin nombre'}`,
+    source_type: 'plaud',
+    // Fuera la cabecera de Plaud (fecha, lugar, cliente): el brief solo lee el inicio.
+    summary: String(r.plaud_summary ?? '').replace(/^\s*(>|#)?\s*\**(Fecha|Ubicaci[oó]n|Lugar|Cliente).*$/gim, '').trim(),
+    key_topics: r.topics,
+    emotional_tone: null,
+    created_at: r.recorded_at,
+  }));
+  return [...((data ?? []) as PeriodSummary[]), ...extra];
+}
+
+export interface LoHablado {
+  temas: ReturnType<typeof temasHablados>;
+  /** Con la fecha en que pasó la sesión, sin el equipo ni las cuentas de prueba. */
+  sesiones: PeriodSummary[];
+  nombres: Record<string, string>;
+  /** Equipo y cuentas de prueba. */
+  internas: ReadonlySet<string>;
+}
+
+/** De qué se habla en las mentorías (un mentor solo ve las de sus clientes, por RLS). Lanza si no carga. */
+export async function fetchLoHablado(): Promise<LoHablado> {
+  const [resumenes, usuarios, grabadas, escritas] = await Promise.all([
+    leerResumenes(365, true),
+    fetchUsers(),
+    // El resumen nace al aprobar la ficha, a veces semanas después: vale el día de la sesión.
+    supa.from('plaud_imports').select('plaud_file_id,recorded_at,matched_user_id,kind,status,draft').not('matched_user_id', 'is', null)
+      .order('recorded_at', { ascending: false }).limit(1000),
+    supa.from('mentorship_sessions').select('id,session_date').order('created_at', { ascending: false }).limit(1000),
+  ]);
+  const fecha = new Map<string, string>([
+    ...((grabadas.data ?? []) as any[]).map((g): [string, string] => [g.plaud_file_id, g.recorded_at]),
+    ...((escritas.data ?? []) as any[]).map((e): [string, string] => [e.id, e.session_date]),
+  ].filter(([, f]) => !!f));
+  const internas = new Set(usuarios.filter(isInternalAccount).map((u) => u.id));
+  // Una mentoría cuenta desde que la app la procesa, sin esperar a que aprueben la ficha.
+  const sinAprobar = ((grabadas.data ?? []) as any[])
+    .filter((g) => g.status === 'ready' && g.kind !== 'sale' && g.recorded_at && Array.isArray(g.draft?.key_topics))
+    .map((g): PeriodSummary => ({
+      user_id: g.matched_user_id, source_type: 'plaud', source_id: g.plaud_file_id, summary: g.draft.summary ?? null,
+      key_topics: g.draft.key_topics, emotional_tone: null, created_at: g.recorded_at,
+    }));
+  const sesiones = [...resumenes, ...sinAprobar].filter((r) => !internas.has(r.user_id))
+    .map((r) => ({ ...r, created_at: fecha.get(r.source_id ?? '') ?? r.created_at }));
+  return {
+    temas: temasHablados(sesiones, internas),
+    sesiones,
+    internas,
+    nombres: Object.fromEntries([
+      ...sesiones.filter((r) => r.user_id.startsWith('plaud:')).map((r) => [r.user_id, r.user_id.slice(6)]),
+      ...usuarios.map((u) => [u.id, u.name]),
+    ]),
+  };
+}
+
 /** Resúmenes de llamadas de venta (plaud_imports kind='sale', solo admin). Degrada a []. */
-export async function fetchSaleCalls(days: number): Promise<{ summary: string }[]> {
+export async function fetchSaleCalls(days: number): Promise<{ summary: string; nombre: string | null }[]> {
   try {
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
     const { data } = await supa.from('plaud_imports')
-      .select('plaud_summary').eq('kind', 'sale').gte('recorded_at', since)
+      .select('plaud_summary,client_label').eq('kind', 'sale').gte('recorded_at', since)
       .order('recorded_at', { ascending: false }).limit(30);
-    return ((data ?? []) as any[]).filter((r) => r.plaud_summary).map((r) => ({ summary: String(r.plaud_summary) }));
+    return ((data ?? []) as any[]).filter((r) => r.plaud_summary).map((r) => ({ summary: String(r.plaud_summary), nombre: r.client_label ?? null }));
   } catch (e) {
     logSilentError('admin.fetchSaleCalls', e);
     return [];

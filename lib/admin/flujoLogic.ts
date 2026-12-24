@@ -32,6 +32,8 @@ export function decisionesDeHoy(i: {
   ficha?: { id: string; nombre: string | null } | null;
   reportes?: number;
   temaLunes?: { indice: number; nombre: string } | null;
+  /** Videos en camino (lib/admin/contenidoLogic.ts). */
+  piezas?: { id: string; estado: string }[];
   ahora?: number;
 }): Decision[] {
   const ahora = i.ahora ?? Date.now();
@@ -87,6 +89,18 @@ export function decisionesDeHoy(i: {
       titulo: i.reportes === 1 ? 'Alguien reportó una publicación.' : `Hay ${i.reportes} publicaciones reportadas.`,
       detalle: 'Decide si se queda o se quita.',
       boton: 'REVISAR', ruta: '/admin/comunidad',
+    });
+  }
+  const deUna = (estado: string) => (i.piezas ?? []).filter((p) => p.estado === estado);
+  for (const [ps, una, varias, detalle] of [
+    [deUna('por_publicar'), 'Hay un video listo.', 'videos listos.', 'Míralo y publícalo.'],
+    [deUna('propuesta'), 'Hay un video por aprobar.', 'videos por aprobar.', 'Si suena a Polaris, se graba.'],
+  ] as const) {
+    if (!ps.length) continue;
+    out.push({
+      id: `video:${ps.map((p) => p.id).join()}`,
+      titulo: ps.length === 1 ? una : `Hay ${ps.length} ${varias}`, detalle, boton: 'REVISAR',
+      ruta: ps.length === 1 ? `/admin/fabrica?u=pieza&id=${ps[0]!.id}` : '/admin/fabrica?u=camino',
     });
   }
   if (i.temaLunes) {
@@ -230,7 +244,8 @@ export function juntarAcuerdos(
   // que quedara abierto volvería a salir en la lista.
   const agregar = (texto: string, cuando: string, hecho: boolean, origen: Origen) => {
     const key = norm(texto);
-    if (!key) return;
+    // La IA a veces anota que no hubo acuerdos como si fuera uno.
+    if (!key || /^(ningun[oa]?|no se registr\w+|sin (compromisos|acuerdos))\b/.test(key)) return;
     const ya = por.get(key);
     if (!ya) { por.set(key, { key, texto: texto.trim(), cuando, hecho, origenes: [origen] }); return; }
     ya.origenes.push(origen);

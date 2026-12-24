@@ -45,6 +45,8 @@ type IconName = React.ComponentProps<typeof MaterialIcons>['name'];
 interface NavItem {
   route: string;
   label: string;
+  /** En la barra del teléfono, si el nombre completo no cabe. */
+  corto?: string;
   icon: IconName;
   /** Rutas que cuelgan de esta sección: la mantienen encendida. */
   incluye?: string[];
@@ -61,7 +63,7 @@ const NAV: NavItem[] = [
     route: '/admin/clientes', label: 'Clientes', icon: 'people',
     incluye: ['/admin/cliente/', '/admin/mentor/', '/admin/usuarios', '/admin/agregar'],
   },
-  { route: '/admin/fabrica', label: 'Fábrica', icon: 'edit-note' },
+  { route: '/admin/fabrica', label: 'Contenido y mentorías', corto: 'Contenido', icon: 'edit-note' },
   {
     route: '/admin/negocio', label: 'Negocio', icon: 'insights', completo: true,
     incluye: [
@@ -176,7 +178,7 @@ function AdminBottomNav({ items }: { items: NavItem[] }) {
             accessibilityState={{ selected: on }}
             accessibilityLabel={n.label}>
             <MaterialIcons name={n.icon} size={22} color={on ? palette.goldText : palette.smoke} />
-            <Text style={[s.bottomTabLabel, on && s.bottomTabLabelActive]} numberOfLines={1}>{n.label}</Text>
+            <Text style={[s.bottomTabLabel, on && s.bottomTabLabelActive]} numberOfLines={1}>{n.corto ?? n.label}</Text>
           </Pressable>
         );
       })}

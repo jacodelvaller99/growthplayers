@@ -264,8 +264,63 @@ export function topicTrend(
   return countSessionTopics(current).map((t) => ({ ...t, prev: prev.get(t.topic) ?? 0 }));
 }
 
+export const PERIODOS = [
+  { id: 'semana', dias: 7 }, { id: 'mes', dias: 30 }, { id: 'anio', dias: 365 },
+] as const;
+export type Periodo = (typeof PERIODOS)[number]['id'];
+
+export interface TemaHablado {
+  topic: SessionTopic;
+  /** Quiénes lo trajeron (ids). Vacío = tema de base, todavía sin repetirse. */
+  personas: string[];
+  /** De qué periodo salió: si la semana no alcanza, se completa con el mes o el año. */
+  de: Periodo | 'base';
+}
+
+const DE_LA_MENTORIA = ['plaud', 'mentorship'];
+
+/**
+ * Los tres temas de la semana, del mes y del año. Se ordenan por cuántas PERSONAS
+ * los traen, no por sesiones: así alguien con cinco sesiones no impone el suyo.
+ * Un tema cuenta desde dos personas. Siempre salen tres: lo que falta se completa
+ * con el periodo más largo y, al final, con temas de base. Sin chats con Norman.
+ */
+export function temasHablados(
+  resumenes: { user_id: string; source_type: string; key_topics?: string[] | null; created_at: string }[],
+  internas: ReadonlySet<string>,
+  ahora = Date.now(),
+): Record<Periodo, TemaHablado[]> {
+  const sesiones = resumenes.filter((r) => DE_LA_MENTORIA.includes(r.source_type) && !internas.has(r.user_id));
+  const propios = PERIODOS.map(({ id, dias }) => {
+    const desde = ahora - dias * 86_400_000;
+    const por = new Map<SessionTopic, Set<string>>();
+    for (const r of sesiones) {
+      if (!(new Date(r.created_at).getTime() >= desde)) continue;
+      for (const t of SESSION_TOPICS) if (r.key_topics?.includes(t)) por.set(t, (por.get(t) ?? new Set()).add(r.user_id));
+    }
+    return [...por].filter(([, p]) => p.size > 1).sort((a, b) => b[1].size - a[1].size)
+      .map(([topic, p]): TemaHablado => ({ topic, personas: [...p], de: id }));
+  });
+  const base = SESSION_TOPICS.filter((t) => t !== 'Duelo y pérdidas').map((topic): TemaHablado => ({ topic, personas: [], de: 'base' }));
+  const tres = (n: number) => {
+    const out: TemaHablado[] = [];
+    for (const t of [...propios.slice(n).flat(), ...base]) if (out.length < 3 && !out.some((x) => x.topic === t.topic)) out.push(t);
+    return out;
+  };
+  return { semana: tres(0), mes: tres(1), anio: tres(2) };
+}
 /** Con menos clientes, un ejemplo de la clase deja reconocer a alguien. */
 export const BRIEF_MIN_CLIENTS = 3;
+
+/** Tacha de un texto las palabras de 4+ letras de cada nombre, con o sin tildes. */
+export function sinNombres(nombres: string[]): (t: string) => string {
+  const words = [...new Set(nombres.flatMap((n) => n.split(/\s+/)).filter((w) => w.length >= 4))]
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    // Sin tildes en el nombre de la cuenta, con tildes en el resumen (o al revés): tacha ambos.
+    .map((w) => fold(w).replace(/[aeioun]/g, (c) => ({ a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' })[c] ?? c))
+    .filter(Boolean);
+  return (t) => (words.length ? t.replace(new RegExp(`(?<![\\p{L}])(${words.join('|')})(?![\\p{L}])`, 'giu'), 'el cliente') : t);
+}
 
 /**
  * Prompt del brief de la clase del lunes. Los resúmenes viajan SIN el nombre del
@@ -279,11 +334,7 @@ export function buildClassBriefPrompt(
   clientNames: string[],
   trend: { topic: string; count: number; prev: number }[],
 ): string {
-  const words = [...new Set(clientNames.flatMap((n) => n.split(/\s+/)).filter((w) => w.length >= 4))]
-    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    // Sin tildes en el nombre de la cuenta, con tildes en el resumen (o al revés): tacha ambos.
-    .map((w) => fold(w).replace(/[aeioun]/g, (c) => ({ a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' })[c] ?? c));
-  const scrub = (t: string) => (words.length ? t.replace(new RegExp(`(?<![\\p{L}])(${words.join('|')})(?![\\p{L}])`, 'giu'), 'el cliente') : t);
+  const scrub = sinNombres(clientNames);
   const lines = summaries.slice(0, 40).map((s, i) =>
     `${i + 1}. [${(s.key_topics ?? []).slice(0, 3).join(', ')}] ${scrub(s.summary ?? '').slice(0, 600)}` +
     (s.emotional_tone ? ` (tono: ${scrub(s.emotional_tone)})` : ''));

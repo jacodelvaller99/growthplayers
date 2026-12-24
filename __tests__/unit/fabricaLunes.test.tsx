@@ -10,6 +10,10 @@ import { SESSION_TOPICS } from '@/data/sessionTopics';
 import { DESTINO_RIESGO, DESTINOS_FABRICA, HOJAS, textoDe, type Uso } from '@/lib/admin/fabricaLogic';
 import { buscarDestinos } from '@/lib/admin/flujoLogic';
 
+const mockNunca = () => new Promise(() => {});
+jest.mock('@/lib/admin/queries', () => ({ fetchLoHablado: () => mockNunca(), fetchMentorBoard: () => mockNunca(), fetchSaleCalls: () => mockNunca() }));
+jest.mock('@/hooks/use-lifeflow', () => ({ useLifeFlow: () => ({ userId: 'yo' }) }));
+jest.mock('@/lib/admin/contenido', () => ({ fetchPiezas: () => mockNunca(), fetchLunes: () => mockNunca() }));
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), canGoBack: () => true }),

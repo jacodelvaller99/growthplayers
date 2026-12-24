@@ -23,7 +23,7 @@ jest.mock('@/lib/admin/queries', () => ({
   ]),
   fetchAllMemberships: jest.fn().mockResolvedValue([]),
   countPendingReports: jest.fn().mockResolvedValue(1),
-  fetchPeriodSummaries: jest.fn().mockResolvedValue([]),
+  fetchLoHablado: jest.fn().mockResolvedValue({ temas: { semana: [], mes: [], anio: [] }, sesiones: [], nombres: {} }),
   fetchUserDetail: jest.fn().mockResolvedValue({ id: 'u1', name: 'Ana Ruiz', email: 'a@b.co', created_at: '', memberships: [] }),
   fetchUserMentorship: jest.fn().mockResolvedValue({
     sessions: [{ id: 's1', week: 3, session_date: '2026-12-10', notes: 'Hablamos', action_plan: [{ text: 'Llamar al socio', source: 'auto' }], created_at: '2026-12-10', client_id: null }],
@@ -33,6 +33,7 @@ jest.mock('@/lib/admin/queries', () => ({
   fetchMentorAssignments: jest.fn().mockResolvedValue([]),
   fetchMentorsList: jest.fn().mockResolvedValue([]),
 }));
+jest.mock('@/lib/admin/contenido', () => ({ fetchPiezas: jest.fn().mockResolvedValue([]) }));
 jest.mock('@/lib/memory', () => ({
   fetchMemoryProfile: jest.fn().mockResolvedValue({ preferred_language_style: 'Directo y corto.' }),
   fetchAdminBriefing: jest.fn().mockResolvedValue(null), fetchAdminNotes: jest.fn().mockResolvedValue([]),
