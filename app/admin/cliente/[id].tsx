@@ -10,6 +10,7 @@
  */
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
 
 import { ENV } from '@/app/config/env';
 import { Boton, Campo, Cargando, Discreto, Lista, Marcar, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
@@ -29,6 +30,7 @@ import {
   fetchMentorAssignments, fetchMentorsList, fetchUserCheckIns, fetchUserDetail, fetchUserMentorship,
   type AdminMentorshipSession, type AdminMentorshipTask,
 } from '@/lib/admin/queries';
+import { armarSesion, soloPreguntas, temasDe } from '@/lib/admin/prepararLogic';
 import type { AdminUserDetail } from '@/lib/admin/types';
 import { showAlert } from '@/lib/confirm';
 import {
@@ -185,6 +187,12 @@ function Preparar({ id, d, cambiar }: VistaProps) {
   const preguntas = [...(b?.challenge_points ?? []), ...(b?.open_loops ?? []), ...(b?.suggested_mentorship_topics ?? []), ...d.ejecucion.prep?.top_questions ?? []]
     .filter((x, i, a) => x && a.indexOf(x) === i);
 
+  const sesion = armarSesion({
+    primera: d.sesiones.length === 0 && d.resumenes.length === 0, semana, temas: temasDe(d.resumenes), abiertos: abiertos.map((a) => a.texto), preguntas,
+    proxima: d.resumenes[0]?.suggested_next_focus,
+  });
+  const cuidado = (d.perfil?.current_risks ?? []).slice(0, 2).join('\n\n');
+
   const actualizar = async () => {
     setOcupado(true); setError(false);
     const { generateAdminBriefing } = await import('@/lib/memorySummarizer');
@@ -200,9 +208,18 @@ function Preparar({ id, d, cambiar }: VistaProps) {
       <Partes partes={[
         ['Quedó en', abiertos.map((a) => a.texto).join('\n') || 'No tiene acuerdos abiertos.'],
         ['Lo que hizo', hechos.map((a) => a.texto).join('\n') || 'Aún no ha marcado nada como cumplido.'],
-        ['Pregúntale', preguntas[0] || '¿Qué cambió desde la última vez que hablamos?'],
+        ['Pregúntale', soloPreguntas(preguntas)[0] || '¿Qué cambió desde la última vez que hablamos?'],
       ]} />
       <Boton label="EMPEZAR LA SESIÓN" onPress={() => router.push(`/admin/mentor/${id}` as never)} />
+      <Pliegue titulo="La sesión, paso a paso" abierto>
+        {!!cuidado && <Partes partes={[['Con qué tener cuidado', cuidado]]} />}
+        {sesion.map((m, n) => (
+          <View key={m.titulo}>
+            <Partes voz partes={[[`${n + 1}. ${m.titulo} · ${m.minutos} min`, m.decir]]} />
+            {!!m.nota && <Nota>{`Para ti, no se lee: ${m.nota}`}</Nota>}
+          </View>
+        ))}
+      </Pliegue>
       <Pliegue titulo="Más preguntas">
         {preguntas.length > 1 && <Partes partes={[['También puedes preguntarle', preguntas.slice(1, 8).join('\n\n')]]} />}
         {error && <Nota error>La IA no respondió. Inténtalo de nuevo.</Nota>}
@@ -215,8 +232,8 @@ function Preparar({ id, d, cambiar }: VistaProps) {
               onPress={() => router.push(`/admin/fabrica?u=semana&i=${semana - 1}` as never)}
             />
           )}
-        <Discreto label="Guiones y momentos difíciles" onPress={() => router.push('/admin/fabrica?u=mentoria' as never)} />
       </Pliegue>
+      <Discreto label="Un momento difícil" onPress={() => router.push('/admin/fabrica?u=dificil' as never)} />
     </Paso>
   );
 }
