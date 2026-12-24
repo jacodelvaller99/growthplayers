@@ -142,3 +142,18 @@ describe('fábrica', () => {
     for (const t of TEMAS_LUNES) expect(SESSION_TOPICS as readonly string[]).toContain(t.nombre);
   });
 });
+
+it('Hoy avisa la cuota vencida más vieja y cuántas más hay', () => {
+  const cobro = { id: 'q', cliente: 'Ana', monto: '500 USD', dias: 1, mas: 2 };
+  expect(decisionesDeHoy({ clientes: [], cobro })[0]).toMatchObject({
+    titulo: 'Cóbrale a Ana.', detalle: 'Debe 500 USD desde hace 1 día. Hay 2 cuotas vencidas más.', ruta: '/admin/tablero?v=cobros',
+  });
+  expect(decisionesDeHoy({ clientes: [], cobro: undefined })).toEqual([]);
+});
+
+it('Hoy avisa a quién volver a llamar y cuántas personas más hay', () => {
+  const seguimiento = { id: 's', cliente: 'Ana', cuando: 'Atrasada 3 días', mas: 1 };
+  expect(decisionesDeHoy({ clientes: [], seguimiento })[0]).toMatchObject({
+    titulo: 'Vuelve a llamar a Ana.', detalle: 'Atrasada 3 días. Hay 1 persona más por llamar.', ruta: '/admin/tablero?v=llamadas',
+  });
+});

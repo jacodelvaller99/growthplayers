@@ -67,7 +67,7 @@ const NAV: NavItem[] = [
   {
     route: '/admin/negocio', label: 'Negocio', icon: 'insights', completo: true,
     incluye: [
-      '/admin/accesos', '/admin/ventas', '/admin/traccion', '/admin/membresias', '/admin/semana', '/admin/mission-control',
+      '/admin/accesos', '/admin/tablero', '/admin/ventas', '/admin/traccion', '/admin/membresias', '/admin/semana', '/admin/mission-control',
       '/admin/mentores', '/admin/inteligencia', '/admin/biometria', '/admin/memoria', '/admin/ranking', '/admin/copilot',
     ],
   },
