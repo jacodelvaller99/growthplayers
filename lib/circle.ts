@@ -42,17 +42,12 @@ export interface ActionResult {
 
 // ─── Helpers compartidos ──────────────────────────────────────────────────────
 
-/** IDs bloqueados por el usuario (para filtrar cualquier superficie). */
+/** IDs bloqueados por el usuario (para filtrar cualquier superficie).
+ *  Lanza: si no sabemos a quién bloqueaste, no mostramos su contenido como si nada. */
 export async function fetchBlockedIds(userId: string | null): Promise<Set<string>> {
   if (!userId) return new Set();
-  try {
-    const { data } = await anyDb.from('user_blocks').select('blocked_id').eq('blocker_id', userId);
-     
-    return new Set<string>((data ?? []).map((b: any) => b.blocked_id as string));
-  } catch (e) {
-    logSilentError('circle.fetchBlockedIds', e);
-    return new Set();
-  }
+  const { data } = await anyDb.from('user_blocks').select('blocked_id').eq('blocker_id', userId).throwOnError();
+  return new Set<string>(((data ?? []) as { blocked_id: string }[]).map((b) => b.blocked_id));
 }
 
 /** Resuelve name/avatar de un lote de usuarios (user_profiles). */
@@ -78,44 +73,24 @@ export async function fetchNamesFor(ids: string[]): Promise<Record<string, { nam
 
 // ─── Espacios ─────────────────────────────────────────────────────────────────
 
+/** Las lecturas de pantalla LANZAN si fallan: «no hay» y «no cargó» no son lo mismo (`useCarga` lo dice). */
 export async function fetchSpaces(): Promise<Space[]> {
   if (off()) return [];
-  try {
-    const { data, error } = await anyDb
-      .from('community_spaces')
-      .select('*')
-      .eq('is_archived', false)
-      .order('members_count', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(60);
-    if (error) throw error;
-    return (data ?? []) as Space[];
-  } catch (e) {
-    logSilentError('circle.fetchSpaces', e);
-    return [];
-  }
+  const { data } = await anyDb.from('community_spaces').select('*').eq('is_archived', false)
+    .order('members_count', { ascending: false }).order('created_at', { ascending: false }).limit(60).throwOnError();
+  return (data ?? []) as Space[];
 }
 
 export async function fetchSpace(spaceId: string): Promise<Space | null> {
   if (off()) return null;
-  try {
-    const { data } = await anyDb.from('community_spaces').select('*').eq('id', spaceId).maybeSingle();
-    return (data as Space) ?? null;
-  } catch (e) {
-    logSilentError('circle.fetchSpace', e);
-    return null;
-  }
+  const { data } = await anyDb.from('community_spaces').select('*').eq('id', spaceId).maybeSingle().throwOnError();
+  return (data as Space) ?? null;
 }
 
 export async function fetchMyMemberships(userId: string | null): Promise<SpaceMembership[]> {
   if (off() || !userId) return [];
-  try {
-    const { data } = await anyDb.from('space_members').select('space_id, user_id, role, joined_at').eq('user_id', userId);
-    return (data ?? []) as SpaceMembership[];
-  } catch (e) {
-    logSilentError('circle.fetchMyMemberships', e);
-    return [];
-  }
+  const { data } = await anyDb.from('space_members').select('space_id, user_id, role, joined_at').eq('user_id', userId).throwOnError();
+  return (data ?? []) as SpaceMembership[];
 }
 
 export async function createSpace(
@@ -177,27 +152,16 @@ export async function leaveSpace(userId: string, spaceId: string): Promise<Actio
 
 export async function fetchEvents(spaceId?: string): Promise<CircleEvent[]> {
   if (off()) return [];
-  try {
-    let q = anyDb.from('community_events').select('*').order('starts_at', { ascending: true }).limit(100);
-    if (spaceId) q = q.eq('space_id', spaceId);
-    const { data, error } = await q;
-    if (error) throw error;
-    return (data ?? []) as CircleEvent[];
-  } catch (e) {
-    logSilentError('circle.fetchEvents', e);
-    return [];
-  }
+  let q = anyDb.from('community_events').select('*').order('starts_at', { ascending: true }).limit(100);
+  if (spaceId) q = q.eq('space_id', spaceId);
+  const { data } = await q.throwOnError();
+  return (data ?? []) as CircleEvent[];
 }
 
 export async function fetchEvent(eventId: string): Promise<CircleEvent | null> {
   if (off()) return null;
-  try {
-    const { data } = await anyDb.from('community_events').select('*').eq('id', eventId).maybeSingle();
-    return (data as CircleEvent) ?? null;
-  } catch (e) {
-    logSilentError('circle.fetchEvent', e);
-    return null;
-  }
+  const { data } = await anyDb.from('community_events').select('*').eq('id', eventId).maybeSingle().throwOnError();
+  return (data as CircleEvent) ?? null;
 }
 
 export async function createEvent(
@@ -249,13 +213,8 @@ export async function setRsvp(userId: string, eventId: string, status: RsvpStatu
 
 export async function fetchMyRsvps(userId: string | null): Promise<Rsvp[]> {
   if (off() || !userId) return [];
-  try {
-    const { data } = await anyDb.from('event_rsvps').select('event_id, user_id, status').eq('user_id', userId);
-    return (data ?? []) as Rsvp[];
-  } catch (e) {
-    logSilentError('circle.fetchMyRsvps', e);
-    return [];
-  }
+  const { data } = await anyDb.from('event_rsvps').select('event_id, user_id, status').eq('user_id', userId).throwOnError();
+  return (data ?? []) as Rsvp[];
 }
 
 export interface Attendee {
@@ -267,20 +226,15 @@ export interface Attendee {
 
 export async function fetchAttendees(eventId: string): Promise<Attendee[]> {
   if (off()) return [];
-  try {
-    const { data } = await anyDb.from('event_rsvps').select('user_id, status').eq('event_id', eventId);
-    const rows = (data ?? []) as { user_id: string; status: RsvpStatus }[];
-    const names = await fetchNamesFor(rows.map((r) => r.user_id));
-    return rows.map((r) => ({
-      user_id: r.user_id,
-      status: r.status,
-      name: names[r.user_id]?.name ?? 'Miembro',
-      avatar: names[r.user_id]?.avatar ?? null,
-    }));
-  } catch (e) {
-    logSilentError('circle.fetchAttendees', e);
-    return [];
-  }
+  const { data } = await anyDb.from('event_rsvps').select('user_id, status').eq('event_id', eventId).throwOnError();
+  const rows = (data ?? []) as { user_id: string; status: RsvpStatus }[];
+  const names = await fetchNamesFor(rows.map((r) => r.user_id));
+  return rows.map((r) => ({
+    user_id: r.user_id,
+    status: r.status,
+    name: names[r.user_id]?.name ?? 'Miembro',
+    avatar: names[r.user_id]?.avatar ?? null,
+  }));
 }
 
 export async function cancelEvent(eventId: string): Promise<ActionResult> {
@@ -299,34 +253,17 @@ export async function cancelEvent(eventId: string): Promise<ActionResult> {
 
 export async function fetchMyConnections(userId: string | null): Promise<Connection[]> {
   if (off() || !userId) return [];
-  try {
-    const { data } = await anyDb
-      .from('user_connections')
-      .select('*')
-      .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`)
-      .order('created_at', { ascending: false });
-    return (data ?? []) as Connection[];
-  } catch (e) {
-    logSilentError('circle.fetchMyConnections', e);
-    return [];
-  }
+  const { data } = await anyDb.from('user_connections').select('*').or(`requester_id.eq.${userId},addressee_id.eq.${userId}`)
+    .order('created_at', { ascending: false }).throwOnError();
+  return (data ?? []) as Connection[];
 }
 
 export async function fetchConnectionWith(userId: string, otherId: string): Promise<Connection | null> {
   if (off()) return null;
-  try {
-    const { data } = await anyDb
-      .from('user_connections')
-      .select('*')
-      .or(
-        `and(requester_id.eq.${userId},addressee_id.eq.${otherId}),and(requester_id.eq.${otherId},addressee_id.eq.${userId})`,
-      )
-      .maybeSingle();
-    return (data as Connection) ?? null;
-  } catch (e) {
-    logSilentError('circle.fetchConnectionWith', e);
-    return null;
-  }
+  const { data } = await anyDb.from('user_connections').select('*')
+    .or(`and(requester_id.eq.${userId},addressee_id.eq.${otherId}),and(requester_id.eq.${otherId},addressee_id.eq.${userId})`)
+    .maybeSingle().throwOnError();
+  return (data as Connection) ?? null;
 }
 
 export async function requestConnection(userId: string, targetId: string): Promise<ActionResult> {
@@ -379,24 +316,20 @@ export async function removeConnection(connectionId: string): Promise<ActionResu
 
 export async function fetchComments(postId: string): Promise<PostComment[]> {
   if (off()) return [];
-  try {
-    const { data } = await anyDb
-      .from('post_comments')
-      .select('id, post_id, user_id, content, created_at')
-      .eq('post_id', postId)
-      .order('created_at', { ascending: true })
-      .limit(100);
-    const rows = (data ?? []) as Omit<PostComment, 'author_name' | 'author_avatar'>[];
-    const names = await fetchNamesFor(rows.map((r) => r.user_id));
-    return rows.map((r) => ({
-      ...r,
-      author_name: names[r.user_id]?.name ?? 'Miembro',
-      author_avatar: names[r.user_id]?.avatar ?? null,
-    }));
-  } catch (e) {
-    logSilentError('circle.fetchComments', e);
-    return [];
-  }
+  const { data } = await anyDb
+    .from('post_comments')
+    .select('id, post_id, user_id, content, created_at')
+    .eq('post_id', postId)
+    .order('created_at', { ascending: true })
+    .limit(100)
+    .throwOnError();
+  const rows = (data ?? []) as Omit<PostComment, 'author_name' | 'author_avatar'>[];
+  const names = await fetchNamesFor(rows.map((r) => r.user_id));
+  return rows.map((r) => ({
+    ...r,
+    author_name: names[r.user_id]?.name ?? 'Miembro',
+    author_avatar: names[r.user_id]?.avatar ?? null,
+  }));
 }
 
 export async function addComment(userId: string, postId: string, content: string): Promise<ActionResult> {
@@ -476,24 +409,20 @@ export async function removePostReaction(userId: string, postId: string): Promis
 
 export async function fetchPublicProfile(userId: string): Promise<PublicProfile | null> {
   if (off()) return null;
-  try {
-    const { data } = await anyDb
-      .from('user_profiles')
-      .select('user_id, name, avatar_url, tier, streak')
-      .eq('user_id', userId)
-      .maybeSingle();
-    if (!data) return null;
-    return {
-      user_id: data.user_id,
-      name: data.name ?? 'Miembro',
-      avatar_url: data.avatar_url ?? null,
-      tier: data.tier ?? null,
-      streak: data.streak ?? null,
-    };
-  } catch (e) {
-    logSilentError('circle.fetchPublicProfile', e);
-    return null;
-  }
+  const { data } = await anyDb
+    .from('user_profiles')
+    .select('user_id, name, avatar_url, tier, streak')
+    .eq('user_id', userId)
+    .maybeSingle()
+    .throwOnError();
+  if (!data) return null;
+  return {
+    user_id: data.user_id,
+    name: data.name ?? 'Miembro',
+    avatar_url: data.avatar_url ?? null,
+    tier: data.tier ?? null,
+    streak: data.streak ?? null,
+  };
 }
 
 // ─── Reportes polimórficos (App Store 1.2) ────────────────────────────────────

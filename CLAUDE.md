@@ -22,7 +22,7 @@ npx tsc --noEmit        # TypeScript check (no build output)
 # Quality gates
 npm run typecheck       # tsc --noEmit — debe salir 0
 
-# Tests — suite real en __tests__/unit/ (1.775 tests, 173 suites):
+# Tests — suite real en __tests__/unit/ (1.777 tests, 173 suites):
 #   utils · mentorship · themeColors (paridad dark/light + cv) · moderation (filtro UGC)
 #   mentor (fallback + honestidad/crisis) · sse · memory · mentorExecution · biometric
 #   confrontationLogic · wearablesNative · observability (logSilentError) · subscription (resolveEntitlement)
@@ -298,6 +298,8 @@ Static content lives in `data/`:
 ### Community & Moderation — `app/comunidad/`, `app/bienestar/comunidad.tsx`
 
 Feed with UGC moderation (App Store requirement 1.2): report posts (`community_reports`), block users (`user_blocks` → filters the feed), zero-tolerance EULA acceptance, basic content filter (`data/moderation.ts`). Admin moderation queue in `app/admin/comunidad`. Internal 1-a-1 **direct messages** via the `direct_messages` table (`comunidad/mensajes` inbox + `comunidad/chat/[id]`), respecting blocks — distinct from the Norman AI chat. Reactivation gated by the `COMMUNITY_ENABLED` flag.
+
+El Círculo (`app/comunidad`: hub, eventos, espacios, conexiones, perfil) usa `components/pantalla.tsx` + `components/circulo-piezas.tsx`. Las lecturas de pantalla de `lib/circle.ts` (bloqueos y comentarios incluidos) LANZAN; `useCarga` distingue «no cargó» de «no hay». Confirmaciones con `showAlert`, nunca `Alert.alert` (en web no hace nada). Los enlaces que escribe un miembro solo se abren si son http(s).
 
 ### Wellness integral system — `app/bienestar/`
 

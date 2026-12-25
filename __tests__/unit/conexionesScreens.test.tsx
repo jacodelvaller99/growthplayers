@@ -2,7 +2,7 @@
  * Render smoke tests de Conexiones + Perfil público (El Círculo F6).
  * Flag ON mockeado; IO de lib/circle mockeado con solicitud + conexión pobladas.
  */
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 jest.mock('expo-router', () => ({
@@ -66,16 +66,23 @@ describe('Conexiones + Perfil público (El Círculo) — render smoke', () => {
   it('conexiones: solicitud recibida + red renderiza sin throw', async () => {
     render(<ConexionesScreen />);
     await waitFor(() => expect(screen.getByText('Caro')).toBeTruthy());
-    expect(screen.getByText('quiere conectar contigo')).toBeTruthy();
+    expect(screen.getByText('Alguien quiere conectar.')).toBeTruthy();
     expect(screen.getByText('Dani')).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByText('Aceptar')); });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    expect(require('@/lib/circle').acceptConnection).toHaveBeenCalledWith('c1');
   });
 
   it('perfil público: name + tier + racha + acciones renderiza sin throw', async () => {
     render(<PerfilPublicoScreen />);
     await waitFor(() => expect(screen.getByText('Beto')).toBeTruthy());
-    expect(screen.getByText('OPERADOR')).toBeTruthy();
-    expect(screen.getByText('12 DÍAS')).toBeTruthy();
+    expect(screen.getByText('Operador')).toBeTruthy();
+    expect(screen.getByText('12 días')).toBeTruthy();
     // Sin conexión previa → CTA de conectar
     expect(screen.getByText('CONECTAR')).toBeTruthy();
+    // Moderación siempre a la mano (App Store 1.2)
+    fireEvent.press(screen.getByText('MÁS'));
+    expect(screen.getByText('Reportar a Beto')).toBeTruthy();
+    expect(screen.getByText('Bloquear a Beto')).toBeTruthy();
   });
 });

@@ -2,7 +2,7 @@
  * Render smoke tests de Espacios (El Círculo F3): descubrir + detalle con feed.
  * Flag ON mockeado; IO de lib/circle y supabase mockeados con datos poblados.
  */
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 jest.mock('expo-router', () => ({
@@ -58,7 +58,7 @@ jest.mock('@/lib/supabase', () => {
   };
   const makeChain = (table: string) => {
     const c: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit', 'insert', 'upsert', 'delete', 'maybeSingle']) c[m] = () => c;
+    for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit', 'insert', 'upsert', 'delete', 'maybeSingle', 'throwOnError']) c[m] = () => c;
     c.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: tables[table] ?? [], error: null }).then(resolve);
     return c;
   };
@@ -73,9 +73,11 @@ const EspacioDetalleScreen = require('@/app/comunidad/espacios/[id]').default;
 describe('Espacios (El Círculo) — render smoke', () => {
   it('descubrir: lista con unirse renderiza sin throw', async () => {
     render(<EspaciosScreen />);
-    await waitFor(() => expect(screen.getByText('Fundadores BOG')).toBeTruthy());
-    // s2 no es mío → botón UNIRME visible
-    expect(screen.getByText('UNIRME')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Fundadores BOG/)).toBeTruthy());
+    // s2 no es mío: puedo unirme
+    await act(async () => { fireEvent.press(screen.getByText('Unirme')); });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    expect(require('@/lib/circle').joinSpace).toHaveBeenCalledWith('me', 's2');
   });
 
   it('detalle: identidad + muro con post poblado renderiza sin throw', async () => {
@@ -83,6 +85,11 @@ describe('Espacios (El Círculo) — render smoke', () => {
     await waitFor(() => expect(screen.getByText('Hoy entrenamos a las 5 en punto.')).toBeTruthy());
     expect(screen.getByText('Beto')).toBeTruthy();
     // soy miembro → puedo salir
-    expect(screen.getByText('SALIR DEL ESPACIO')).toBeTruthy();
+    fireEvent.press(screen.getByText('MÁS'));
+    expect(screen.getByText('Salir de este espacio')).toBeTruthy();
+    // Cada publicación ajena se puede reportar y su autor bloquear (App Store 1.2)
+    fireEvent.press(screen.getByLabelText('Más sobre la publicación de Beto'));
+    expect(screen.getByText('Reportar')).toBeTruthy();
+    expect(screen.getByText('Bloquear a Beto')).toBeTruthy();
   });
 });
