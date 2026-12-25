@@ -578,6 +578,7 @@ function Cuenta({ id, yo, d, cambiar, ir }: VistaProps) {
   const router = useRouter();
   const esAdmin = useAdminRole() === 'admin';
   const completo = useFullPanel();
+  const [otroCorreo, setOtroCorreo] = useState('');
   const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
   const { name: nombre, email, memberships = [] } = d.detalle;
   const activas = memberships.filter((m) => m.status === 'active');
@@ -600,15 +601,15 @@ function Cuenta({ id, yo, d, cambiar, ir }: VistaProps) {
       },
     ]);
   };
-  const enviarEnlace = () => {
-    if (!email) { setAviso({ texto: 'No tiene correo guardado. Ponle una contraseña desde aquí abajo.', error: true }); return; }
-    showAlert('Enviar enlace', `Le llega un correo a ${email} para que ponga su contraseña.`, [
+  const enviarEnlace = (correo: string) => {
+    if (!correo) { setAviso({ texto: 'No tiene correo guardado. Escríbelo abajo, en «Enviar el enlace a otro correo».', error: true }); return; }
+    showAlert('Enviar enlace', `Le llega un correo a ${correo} para que ponga su contraseña.`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Enviar',
         onPress: async () => {
-          const r = await sendPasswordRecovery({ adminId: yo, userId: id, email });
-          setAviso(r.success ? { texto: `Enlace enviado a ${email}.` } : { texto: r.error ?? 'No se envió. Inténtalo de nuevo.', error: true });
+          const r = await sendPasswordRecovery({ adminId: yo, userId: id, email: correo });
+          setAviso(r.success ? { texto: `Enlace enviado a ${correo}. Caduca en 1 hora; que revise el correo no deseado.` } : { texto: r.error ?? 'No se envió. Inténtalo de nuevo.', error: true });
         },
       },
     ]);
@@ -639,9 +640,15 @@ function Cuenta({ id, yo, d, cambiar, ir }: VistaProps) {
         <Lista items={[
           ...(completo ? [{ titulo: 'Su nivel', detalle: [nombreDelNivel(nivel), nivel && !vence && hastaCuando(nivel)].filter(Boolean).join('. '), onPress: () => ir('?v=nivel') }] : []),
           ...(vence ? [{ titulo: 'Acceso', detalle: acceso, onPress: renovar }] : []),
-          { titulo: 'Contraseña', detalle: 'Enviarle un enlace para poner una nueva', onPress: enviarEnlace },
+          { titulo: 'Contraseña', detalle: 'Enviarle un enlace para poner una nueva', onPress: () => enviarEnlace(email) },
           ...(completo ? [{ titulo: 'Quién lo atiende', detalle: d.mentor ?? 'Sin mentor', onPress: () => router.push(`/admin/equipo?c=${id}` as never) }] : []),
         ]} />
+      )}
+      {esAdmin && (
+        <Pliegue titulo="Enviar el enlace a otro correo">
+          <Campo label="Correo con el que entra" value={otroCorreo} onChangeText={setOtroCorreo} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
+          <Discreto label="Enviar el enlace" disabled={!otroCorreo.includes('@')} onPress={() => enviarEnlace(otroCorreo.trim())} />
+        </Pliegue>
       )}
       {esAdmin && <Pliegue titulo="Ponerle una contraseña yo mismo"><Contrasena id={id} yo={yo} nombre={primerNombre(d)} /></Pliegue>}
       <Pliegue titulo="Más opciones">

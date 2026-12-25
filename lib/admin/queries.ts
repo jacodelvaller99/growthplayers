@@ -79,18 +79,8 @@ export interface PeriodSummary {
   created_at: string;
 }
 
-/** Resúmenes de TODOS los clientes en los últimos `days` días (RLS admin). Degrada a []. */
-export async function fetchPeriodSummaries(days: number): Promise<PeriodSummary[]> {
-  try {
-    return await leerResumenes(days);
-  } catch (e) {
-    logSilentError('admin.fetchPeriodSummaries', e);
-    return [];
-  }
-}
-
-/** Lo mismo, pero si no se pudo leer lanza: «no hay» y «no cargó» no son lo mismo. */
-async function leerResumenes(days: number, soloSesiones = false): Promise<PeriodSummary[]> {
+/** Resúmenes de sesión de los últimos `days` días. Si no se pudo leer, lanza: «no hay» y «no cargó» no son lo mismo. */
+export async function leerResumenes(days: number, soloSesiones = false): Promise<PeriodSummary[]> {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   let q = mem.summaries()
     .select('user_id,source_type,source_id,summary,key_topics,emotional_tone,created_at')

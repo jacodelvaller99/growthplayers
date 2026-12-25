@@ -22,7 +22,7 @@ npx tsc --noEmit        # TypeScript check (no build output)
 # Quality gates
 npm run typecheck       # tsc --noEmit — debe salir 0
 
-# Tests — suite real en __tests__/unit/ (1.770 tests, 172 suites):
+# Tests — suite real en __tests__/unit/ (1.775 tests, 173 suites):
 #   utils · mentorship · themeColors (paridad dark/light + cv) · moderation (filtro UGC)
 #   mentor (fallback + honestidad/crisis) · sse · memory · mentorExecution · biometric
 #   confrontationLogic · wearablesNative · observability (logSilentError) · subscription (resolveEntitlement)
@@ -131,6 +131,8 @@ Desktop (web ≥1024px): `BarraSuperior` (HOY · NORMAN · PROGRESO · YO + busc
 **Niveles y permisos (2026-12-24):** el *nivel* es lo que la persona compró; el *permiso*, lo que abre del panel. Cuentas puras en `lib/admin/nivelesLogic.ts`, IO en `lib/admin/niveles.ts`, pantallas `/admin/niveles` (`?v=ciclo`), `/admin/permisos` y `/admin/cliente/[id]?v=nivel|permiso`; solo panel completo. Los niveles son los programas activos de `sales_programs` (nombres y precios viven en la base, nunca en el código) y se anotan en `user_memberships` con `activated_by='nivel'` y el nombre en `notes`. `admin_set_user_role` con `premium`/`inicial` reinicia las membresías: para cambiar un permiso usar `cambiarPermiso`, que devuelve el nivel. Closer se suma al permiso, no lo reemplaza (`sales_closers.activo`).
 
 **Puertas y Avalon (2026-12-24):** cada espacio (Norman, Mentoría, Programa, Bienestar, Comunidad, Avalon) es una fila de `access_doors`. Orden de `puede_abrir`: administrador, excepción de la persona (`access_door_people`), abierta para todos, nivel vigente. Todas nacen abiertas salvo Avalon, así nadie pierde lo que usa. Se manejan en `/admin/puertas` y en la ficha (`?v=puertas`); solo panel completo. Las salas de comunidad se cierran con `community_spaces.puerta` (RLS); las rutas de cada espacio están en `lib/puertasLogic.ts` (`GuardaPuertas`). Cada cambio lo anota un disparador en `admin_audit_log` (`acceso_*`): no anotarlo también desde el cliente. Las respuestas del filtro nunca van al historial. **Avalon** (`/avalon`): tres preguntas para pedir entrada, 21 días de tres victorias y grupo que solo muestra a quien eligió compartir (nace apagado). Sus salas no aceptan fotos hasta tener un bucket privado. Aplicar `20261225000000_puertas_avalon.sql` y desplegar `delete-account` **antes** de publicar el código. Pruebas de la migración: `scripts/probar-puertas.mjs` (esquema reconstruido, no el de producción).
+
+**Semana y detalle del cliente (2026-12-24):** `/admin/semana` y `/admin/usuarios/[id]` usan la gramática de `paso.tsx`. La clase del lunes recibe SOLO conteos de temas que comparten tres personas o más (`temasDeLaClase`): nunca un resumen, un nombre ni un tema de menos personas. El detalle del cliente son cinco pliegues (`?tab=prep|sessions|client|account`); nivel, permiso y contraseña viven en `/admin/cliente/[id]`.
 
 **Fábrica (2026-12-22):** textos en `data/fabrica.ts` (perfiles, 4 temas del lunes), `fabricaLunes.ts` (los otros 8), `fabricaMentorias.ts` (10 semanas, guiones de 60 min, momentos difíciles, preguntas) y `fabricaAnuncios.ts`. `lib/admin/fabricaLogic.ts` los convierte en `HOJAS` iguales; la pantalla y Buscar salen de ahí. Toda hoja de mentoría lleva el pliegue «Si hay riesgo o violencia». Hoy nunca propone el lunes de duelo: exige avisar antes y otra persona del equipo.
 
