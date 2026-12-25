@@ -4,9 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Boton, Campo, Cargando, Discreto, Lista, Marcar, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
 import { useFullPanel } from '@/hooks/use-admin-role';
 import { showAlert } from '@/lib/confirm';
-import { cambiarPermiso, darNivel, fetchMarcas, fetchMembresias, ponerPanel, quitarNivel } from '@/lib/admin/niveles';
+import { cambiarPermiso, darNivel, fetchMarcas, fetchMembresias, ponerCloser, ponerPanel, quitarNivel } from '@/lib/admin/niveles';
 import {
-  actualDe, compradoPor, cuantoDura, faltaEnFecha, hastaPropuesta, nivelesDe, permisoDe, PERMISOS, puedeCambiar,
+  actualDe, CLOSER, comoSeLlama, compradoPor, cuantoDura, faltaEnFecha, hastaPropuesta, nivelesDe, permisoDe, PERMISOS, puedeCambiar,
   type Actual, type Marcas, type Nivel, type Permiso,
 } from '@/lib/admin/nivelesLogic';
 import { fetchVentas } from '@/lib/admin/ventas';
@@ -73,7 +73,7 @@ export function SuNivel({ id, yo, nombre, alCambiar }: Props) {
     return (
       <Paso key={elegido.id} titulo={`${elegido.nombre} para ${nombre}.`} volver={() => setElegido(null)}
         pie={<Nota>Queda en el historial. No le llega ningún correo.</Nota>}>
-        {!sinFin && <Campo label="¿Hasta cuándo?" ayuda={mal || (elegido.meses ? `Son ${cuantoDura(elegido.meses)}, como dice su contrato.` : undefined)} value={fecha} onChangeText={setFecha} placeholder="2027-04-30" autoCorrect={false} />}
+        {!sinFin && <Campo label="¿Hasta cuándo?" ayuda={mal || (elegido.meses ? `Dura ${cuantoDura(elegido.meses)}, como dice su contrato.` : undefined)} value={fecha} onChangeText={setFecha} placeholder="2027-04-30" autoCorrect={false} />}
         <Marcar items={[{ key: 'fin', titulo: 'De por vida', hecho: sinFin, onPress: () => setSinFin((x) => !x) }]} />
         {aviso?.error && <Nota error>{aviso.texto}</Nota>}
         <Boton label="DAR ESTE NIVEL" busy={ocupado} disabled={!!mal} onPress={() => {
@@ -109,7 +109,7 @@ export function SuNivel({ id, yo, nombre, alCambiar }: Props) {
   );
 }
 
-export function SuPermiso({ id, yo, nombre, alCambiar }: Props) {
+export function SuPermiso({ id, yo, nombre, nombreCompleto, alCambiar }: Props & { nombreCompleto: string }) {
   const completo = useFullPanel();
   const [m, setM] = useState<{ suyas: Marcas; soySuper: boolean } | null>(null);
   const [falla, setFalla] = useState(false);
@@ -131,8 +131,10 @@ export function SuPermiso({ id, yo, nombre, alCambiar }: Props) {
   const actual = permisoDe(suyas);
   const info = PERMISOS.find((p) => p.id === actual)!;
   const panel = !!suyas.full_admin_panel;
+  const vende = !!suyas.closer;
+  const titulo = comoSeLlama(suyas);
 
-  if (id === yo) return <Paso titulo={`Eres ${info.titulo}.`} detalle="Tu propio permiso no lo puedes cambiar tú. Así nadie se queda fuera por error." />;
+  if (id === yo) return <Paso titulo={`Eres ${titulo}.`} detalle="Tu propio permiso no lo puedes cambiar tú. Así nadie se queda fuera por error." />;
 
   const guardar = async (accion: () => Promise<void>, listo: string) => {
     if (ocupado) return;
@@ -145,24 +147,31 @@ export function SuPermiso({ id, yo, nombre, alCambiar }: Props) {
   const elegir = (p: Permiso) => {
     const nuevo = PERMISOS.find((x) => x.id === p)!;
     const pierde = actual === 'mentor' ? ' Si atiende clientes, pásalos después a otra persona en El equipo.' : '';
-    showAlert(`${nombre}: ${nuevo.titulo}`, `${nuevo.detalle}${pierde}`, [
+    const sigue = vende ? ' Sigue entrando a Ventas como closer.' : '';
+    showAlert(`${nombre}: ${nuevo.titulo}`, `${p === 'cliente' && vende ? 'Usa la app.' : nuevo.detalle}${sigue}${pierde}`, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Cambiar', onPress: () => { void guardar(() => cambiarPermiso({ adminId: yo, userId: id, permiso: p, panel }), `Listo. ${nombre} es ${nuevo.titulo}.`); } },
     ]);
   };
   const otros = PERMISOS.filter((p) => p.id !== actual && puedeCambiar(soySuper, actual, p.id));
   const esAdmin = actual === 'admin' || actual === 'superadmin';
+  const marcas = [
+    ...(esAdmin && soySuper ? [{
+      key: 'panel', titulo: 'Ve el panel completo', detalle: 'Ventas, dinero, niveles, permisos y equipo', hecho: panel, busy: ocupado,
+      onPress: () => { void guardar(() => ponerPanel({ adminId: yo, userId: id, completo: !panel }), panel ? 'Listo. Ya no ve ventas ni dinero.' : 'Listo. Ya ve el panel completo.'); },
+    }] : []),
+    // Con el panel completo ya ve todas las ventas: solo se muestra si hay algo que quitar.
+    ...(vende || !(esAdmin && panel) ? [{
+      key: 'closer', titulo: 'Vende: es closer', detalle: 'Entra a Ventas y ve solo sus llamadas', hecho: vende, busy: ocupado,
+      onPress: () => { void guardar(() => ponerCloser({ adminId: yo, userId: id, nombre: nombreCompleto, activo: !vende }), vende ? 'Listo. Ya no entra a Ventas. Sus llamadas siguen en el tablero.' : 'Listo. Ya entra a Ventas.'); },
+    }] : []),
+  ];
   return (
-    <Paso titulo={`${nombre} es ${info.titulo}.`} detalle={info.detalle}
+    <Paso titulo={`${nombre} es ${titulo}.`} detalle={vende && actual === 'cliente' ? CLOSER.detalle : info.detalle}
       pie={!soySuper && <Nota>Solo un SuperAdmin nombra o quita administradores.</Nota>}>
       {aviso && <Nota error={aviso.error}>{aviso.texto}</Nota>}
       {ocupado && <Nota>Guardando…</Nota>}
-      {esAdmin && soySuper && (
-        <Marcar items={[{
-          key: 'panel', titulo: 'Ve el panel completo', detalle: 'Ventas, dinero, niveles, permisos y equipo', hecho: panel, busy: ocupado,
-          onPress: () => { void guardar(() => ponerPanel({ adminId: yo, userId: id, completo: !panel }), panel ? 'Listo. Ya no ve ventas ni dinero.' : 'Listo. Ya ve el panel completo.'); },
-        }]} />
-      )}
+      {marcas.length > 0 && <Marcar items={marcas} />}
       {otros.length > 0 && (
         <>
           <Partes partes={[['Cambiar a', 'Su nivel y sus datos no se tocan.']]} />

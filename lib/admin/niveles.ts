@@ -15,14 +15,29 @@ export async function fetchMembresias(userId?: string): Promise<UserMembership[]
 }
 
 export async function fetchMarcas(userId: string): Promise<Marcas> {
-  const { data } = await db.from('profiles').select('is_admin, is_superadmin, is_mentor, full_admin_panel').eq('id', userId).single().throwOnError();
-  return data;
+  const [{ data }, { data: vende }] = await Promise.all([
+    db.from('profiles').select('is_admin, is_superadmin, is_mentor, full_admin_panel').eq('id', userId).single().throwOnError(),
+    db.from('sales_closers').select('user_id').eq('user_id', userId).eq('activo', true).throwOnError(),
+  ]);
+  return { ...data, closer: !!vende?.length };
 }
 
 export async function fetchEquipo(): Promise<(Marcas & { id: string })[]> {
+  const { data: venden } = await db.from('sales_closers').select('user_id').eq('activo', true).throwOnError();
+  const closers: string[] = (venden ?? []).map((c: { user_id: string }) => c.user_id);
   const { data } = await db.from('profiles').select('id, is_admin, is_superadmin, is_mentor, full_admin_panel')
-    .or('is_admin.eq.true,is_mentor.eq.true').throwOnError();
-  return data ?? [];
+    .or(['is_admin.eq.true', 'is_mentor.eq.true', ...(closers.length ? [`id.in.(${closers.join(',')})`] : [])].join(',')).throwOnError();
+  return (data ?? []).map((p: Marcas & { id: string }) => ({ ...p, closer: closers.includes(p.id) }));
+}
+
+/** Dar o quitar Ventas a quien ya tiene cuenta. Sus llamadas se quedan en el tablero. */
+export async function ponerCloser(p: { adminId: string; userId: string; nombre: string; activo: boolean }): Promise<void> {
+  const { data } = await db.from('sales_closers').update({ activo: p.activo }).eq('user_id', p.userId).select('user_id').throwOnError();
+  if (!data?.length) {
+    if (!p.activo) throw new Error('Ya no era closer.');
+    await db.from('sales_closers').insert({ user_id: p.userId, nombre: p.nombre, activo: true }).throwOnError();
+  }
+  await auditLog(p.adminId, p.activo ? 'dar_closer' : 'quitar_closer', 'user', p.userId, {});
 }
 
 const sincronizar = (userId: string, tier: string, hasta: string | null) =>

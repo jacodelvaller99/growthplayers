@@ -2,10 +2,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 
-import { Boton, Campo, Cargando, Lista, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
+import { Boton, Campo, Cargando, Discreto, Lista, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
 import { norm } from '@/lib/admin/flujoLogic';
 import { fetchEquipo } from '@/lib/admin/niveles';
-import { permisoDe, PERMISOS, type Marcas } from '@/lib/admin/nivelesLogic';
+import { CLOSER, comoSeLlama, permisoDe, PERMISOS, type Marcas } from '@/lib/admin/nivelesLogic';
 import { fetchUsers } from '@/lib/admin/queries';
 import type { AdminUser } from '@/lib/admin/types';
 
@@ -43,16 +43,16 @@ export default function PermisosScreen() {
   }
   const equipo = [...d.equipo].sort((a, b) => ORDEN.indexOf(permisoDe(b)) - ORDEN.indexOf(permisoDe(a)));
   return (
-    <Paso titulo="Quién puede abrir qué.">
+    <Paso titulo="Quién puede abrir qué." pie={<Discreto label="Un closer nuevo, sin cuenta todavía" onPress={() => router.push('/admin/closers' as never)} />}>
       <Boton label="DAR UN PERMISO" onPress={() => router.push('/admin/permisos?dar=1' as never)} />
       <Lista items={equipo.map((m) => ({
         key: m.id,
         titulo: d.gente.find((u) => u.id === m.id)?.name ?? 'Cuenta privada',
-        detalle: `${PERMISOS.find((p) => p.id === permisoDe(m))!.titulo}${m.is_admin && m.full_admin_panel ? ', con ventas y dinero' : ''}`,
+        detalle: `${comoSeLlama(m)}${m.is_admin && m.full_admin_panel ? ', con ventas y dinero' : ''}`,
         onPress: abrir(m.id),
       }))} />
       <Pliegue titulo="Qué ve cada uno">
-        <Partes partes={PERMISOS.map((p) => [p.titulo, p.detalle] as const)} />
+        <Partes partes={[...PERMISOS, CLOSER].map((p) => [p.titulo, p.detalle] as const)} />
         <Nota>La cuenta principal solo la cambia su dueño.</Nota>
       </Pliegue>
     </Paso>

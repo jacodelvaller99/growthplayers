@@ -142,9 +142,22 @@ export const PERMISOS: { id: Permiso; titulo: string; detalle: string }[] = [
   { id: 'superadmin', titulo: 'SuperAdmin', detalle: 'Además nombra y quita administradores.' },
 ];
 
-export interface Marcas { is_admin?: boolean | null; is_superadmin?: boolean | null; is_mentor?: boolean | null; full_admin_panel?: boolean | null }
+/** Vender no reemplaza el permiso, se suma: un mentor también puede ser closer. Vive en `sales_closers`. */
+export const CLOSER = { titulo: 'Closer', detalle: 'Usa la app. En el panel, solo sus llamadas, sus ventas y sus contratos.' };
+
+export interface Marcas {
+  is_admin?: boolean | null; is_superadmin?: boolean | null; is_mentor?: boolean | null; full_admin_panel?: boolean | null;
+  /** Con acceso a Ventas hoy (`sales_closers.activo`). */
+  closer?: boolean;
+}
 export const permisoDe = (p: Marcas): Permiso =>
   (p.is_superadmin ? 'superadmin' : p.is_admin ? 'admin' : p.is_mentor ? 'mentor' : 'cliente');
+
+export function comoSeLlama(m: Marcas): string {
+  const p = permisoDe(m);
+  if (m.closer && p === 'cliente') return CLOSER.titulo;
+  return `${PERMISOS.find((x) => x.id === p)!.titulo}${m.closer ? ' y closer' : ''}`;
+}
 
 /** Tocar a un administrador, o nombrarlo, es solo de un SuperAdmin. La base impone lo mismo. */
 export const puedeCambiar = (soySuper: boolean, de: Permiso, a: Permiso) =>
