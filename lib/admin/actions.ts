@@ -19,7 +19,7 @@ import type { AccessCodeType, CourseId, MembershipProduct } from './types';
 const supa: any = supabase;
 
 // ─── Audit helper ─────────────────────────────────────────────────────────────
-export async function auditLog(
+async function auditLog(
   adminId: string,
   action: string,
   targetType: string,

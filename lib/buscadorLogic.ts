@@ -26,6 +26,7 @@ export const DESTINOS: Destino[] = [
   { titulo: 'Nutrición', detalle: 'Tu plan de comidas', route: '/bienestar/nutricion', claves: 'comer comida hambre dieta plan nutricion nutricionista' },
   { titulo: 'Tu reloj', detalle: 'Pulso, sueño y pasos', route: '/bienestar/biometrics', claves: 'reloj pulso pasos whoop oura garmin apple corazon recuperacion' },
   { titulo: 'Comunidad', detalle: 'Lo que comparte tu grupo', route: '/bienestar/comunidad', claves: 'comunidad gente grupo companeros publicar compartir' },
+  { titulo: 'Avalon', detalle: 'Tres victorias al día', route: '/avalon', claves: 'avalon victoria victorias reto liderar lider fisica mental espiritual' },
   { titulo: 'Encuentro', detalle: 'La clase del lunes', route: '/comunidad/eventos', claves: 'lunes clase encuentro evento vivo' },
   { titulo: 'Meditación', detalle: 'Unos minutos de silencio', route: '/bienestar/meditacion', claves: 'meditar meditacion mente silencio calma parar' },
   { titulo: 'Sonidos', detalle: 'Para concentrarte o calmarte', route: '/bienestar/binaurales', claves: 'sonido musica concentrarme concentrar concentracion foco enfocar binaural audio trabajar' },

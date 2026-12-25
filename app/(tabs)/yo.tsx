@@ -7,12 +7,14 @@ import { MyMentorCard } from '@/components/MyMentorCard';
 import { Fila, Pantalla } from '@/components/pantalla';
 import { spacing } from '@/constants/theme';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
+import { usePuertas } from '@/hooks/use-puertas';
 import { useSubscription } from '@/hooks/useSubscription';
 
 export default function YoScreen() {
   const router = useRouter();
   const { state, protocolDay } = useLifeFlow();
   const subscription = useSubscription();
+  const avalon = usePuertas().puertas?.find((p) => p.id === 'avalon');
 
   return (
     <Pantalla
@@ -29,6 +31,7 @@ export default function YoScreen() {
       <Fila label="MI MENTORÍA" value="Mi semana y mis acuerdos" onPress={() => router.push('/mentoria' as never)} />
       <Fila label="MI PROGRAMA" value="Módulos y lecciones" onPress={() => router.push('/(tabs)/programas' as never)} />
       <Fila label="MI BIENESTAR" value="Respirar, dormir, moverme" onPress={() => router.push('/bienestar' as never)} />
+      {avalon && <Fila label="AVALON" value={avalon.abierta ? 'Tus tres victorias de hoy' : 'Pedir entrada'} onPress={() => router.push('/avalon' as never)} />}
       <Fila label="AJUSTES" value="Cuenta, avisos y privacidad" onPress={() => router.push('/perfil/ajustes' as never)} last />
       <View style={styles.mentor}><MyMentorCard /></View>
     </Pantalla>

@@ -1,5 +1,5 @@
-/** Niveles y permisos — leer y escribir. Los permisos de fondo los impone la base (RLS + admin_sync_tier + admin_set_user_role). */
-import { auditLog, setUserRole } from '@/lib/admin/actions';
+/** Niveles y permisos — leer y escribir. Cada cambio lo anota la base sola (disparador `anotar_acceso`). Los permisos de fondo los impone la base (RLS + admin_sync_tier + admin_set_user_role). */
+import { setUserRole } from '@/lib/admin/actions';
 import { actualDe, POR_NIVEL, type Marcas, type Nivel, type Permiso } from '@/lib/admin/nivelesLogic';
 import type { UserMembership } from '@/lib/admin/types';
 import { supabase } from '@/lib/supabase';
@@ -31,13 +31,12 @@ export async function fetchEquipo(): Promise<(Marcas & { id: string })[]> {
 }
 
 /** Dar o quitar Ventas a quien ya tiene cuenta. Sus llamadas se quedan en el tablero. */
-export async function ponerCloser(p: { adminId: string; userId: string; nombre: string; activo: boolean }): Promise<void> {
+export async function ponerCloser(p: { userId: string; nombre: string; activo: boolean }): Promise<void> {
   const { data } = await db.from('sales_closers').update({ activo: p.activo }).eq('user_id', p.userId).select('user_id').throwOnError();
   if (!data?.length) {
     if (!p.activo) throw new Error('Ya no era closer.');
     await db.from('sales_closers').insert({ user_id: p.userId, nombre: p.nombre, activo: true }).throwOnError();
   }
-  await auditLog(p.adminId, p.activo ? 'dar_closer' : 'quitar_closer', 'user', p.userId, {});
 }
 
 const sincronizar = (userId: string, tier: string, hasta: string | null) =>
@@ -54,22 +53,19 @@ async function poner(userId: string, tier: string, fila: Record<string, unknown>
 
 export async function darNivel(p: { adminId: string; userId: string; nivel: Nivel; hasta: string | null }): Promise<void> {
   await poner(p.userId, p.nivel.tier, {
-    product: p.nivel.tier, notes: p.nivel.nombre, activated_by: POR_NIVEL, expires_at: p.hasta, created_by: p.adminId,
+    product: p.nivel.tier, notes: p.nivel.nombre, activated_by: POR_NIVEL, program_id: p.nivel.id, expires_at: p.hasta, created_by: p.adminId,
   });
-  await auditLog(p.adminId, 'dar_nivel', 'user', p.userId, { nivel: p.nivel.nombre, hasta: p.hasta });
 }
 
-export async function quitarNivel(p: { adminId: string; userId: string }): Promise<void> {
+export async function quitarNivel(p: { userId: string }): Promise<void> {
   await sincronizar(p.userId, 'free', null);
   await db.from('user_memberships').update({ status: 'cancelled' }).eq('user_id', p.userId).eq('status', 'active').throwOnError();
-  await auditLog(p.adminId, 'quitar_nivel', 'user', p.userId, {});
 }
 
 /** «Ver ventas y dinero». La base solo se lo acepta a un SuperAdmin; si no, lo deja como estaba y aquí se nota. */
-export async function ponerPanel(p: { adminId: string; userId: string; completo: boolean }): Promise<void> {
+export async function ponerPanel(p: { userId: string; completo: boolean }): Promise<void> {
   const { data } = await db.from('profiles').update({ full_admin_panel: p.completo }).eq('id', p.userId).select('full_admin_panel').throwOnError();
   if (data?.[0]?.full_admin_panel !== p.completo) throw new Error('Solo un SuperAdmin puede cambiar esto.');
-  await auditLog(p.adminId, 'panel_completo', 'user', p.userId, { completo: p.completo });
 }
 
 const TIER: Record<string, string> = { premium: 'premium', lifeflow_premium: 'premium' };
@@ -81,8 +77,8 @@ export async function cambiarPermiso(p: { adminId: string; userId: string; permi
   const r = await setUserRole({ adminId: p.adminId, userId: p.userId, role: p.permiso === 'cliente' ? (antes ? 'premium' : 'inicial') : p.permiso });
   if (!r.success) throw new Error(r.error);
   if (!antes) return;
-  const { product, notes, activated_by, activated_at, expires_at, price_paid, currency, created_by } = antes.fila;
+  const { product, notes, activated_by, activated_at, expires_at, price_paid, currency, created_by, program_id } = antes.fila;
   await poner(p.userId, TIER[product] ?? 'premium_plus', {
-    product, notes, activated_by, activated_at, price_paid, currency, created_by, expires_at: expires_at ?? null,
+    product, notes, activated_by, activated_at, price_paid, currency, created_by, program_id, expires_at: expires_at ?? null,
   }).catch(() => { throw new Error('Ya es cliente, pero su nivel no se guardó. Revísalo en Su nivel.'); });
 }

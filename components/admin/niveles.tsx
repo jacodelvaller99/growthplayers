@@ -95,7 +95,7 @@ export function SuNivel({ id, yo, nombre, alCambiar }: Props) {
           'Quitar el acceso', `${nombre} conserva su cuenta y todo lo que ha registrado, pero solo verá lo básico.`,
           [
             { text: 'Cancelar', style: 'cancel' },
-            { text: 'Quitar', style: 'destructive', onPress: () => { void guardar(() => quitarNivel({ adminId: yo, userId: id }), `${nombre} quedó sin nivel.`); } },
+            { text: 'Quitar', style: 'destructive', onPress: () => { void guardar(() => quitarNivel({ userId: id }), `${nombre} quedó sin nivel.`); } },
           ],
         )} />
       )}>
@@ -158,12 +158,12 @@ export function SuPermiso({ id, yo, nombre, nombreCompleto, alCambiar }: Props &
   const marcas = [
     ...(esAdmin && soySuper ? [{
       key: 'panel', titulo: 'Ve el panel completo', detalle: 'Ventas, dinero, niveles, permisos y equipo', hecho: panel, busy: ocupado,
-      onPress: () => { void guardar(() => ponerPanel({ adminId: yo, userId: id, completo: !panel }), panel ? 'Listo. Ya no ve ventas ni dinero.' : 'Listo. Ya ve el panel completo.'); },
+      onPress: () => { void guardar(() => ponerPanel({ userId: id, completo: !panel }), panel ? 'Listo. Ya no ve ventas ni dinero.' : 'Listo. Ya ve el panel completo.'); },
     }] : []),
     // Con el panel completo ya ve todas las ventas: solo se muestra si hay algo que quitar.
     ...(vende || !(esAdmin && panel) ? [{
       key: 'closer', titulo: 'Vende: es closer', detalle: 'Entra a Ventas y ve solo sus llamadas', hecho: vende, busy: ocupado,
-      onPress: () => { void guardar(() => ponerCloser({ adminId: yo, userId: id, nombre: nombreCompleto, activo: !vende }), vende ? 'Listo. Ya no entra a Ventas. Sus llamadas siguen en el tablero.' : 'Listo. Ya entra a Ventas.'); },
+      onPress: () => { void guardar(() => ponerCloser({ userId: id, nombre: nombreCompleto, activo: !vende }), vende ? 'Listo. Ya no entra a Ventas. Sus llamadas siguen en el tablero.' : 'Listo. Ya entra a Ventas.'); },
     }] : []),
   ];
   return (

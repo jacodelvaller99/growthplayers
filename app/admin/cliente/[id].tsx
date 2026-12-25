@@ -5,7 +5,7 @@
  *   ?v=mentorias     una ficha por semana
  *   ?v=ficha&s=id    la ficha fija de ocho partes (&revisar=1 → se aprueba)
  *   ?v=acuerdos · como · quien · cuenta
- *   ?v=nivel         lo que compró · ?v=permiso  lo que abre del panel
+ *   ?v=nivel         lo que compró · ?v=permiso  lo que abre del panel · ?v=puertas  lo que abre de la app
  * Escribir la sesión vive en /admin/mentor/[id]; todo el detalle de siempre
  * sigue en /admin/usuarios/[id].
  */
@@ -16,6 +16,7 @@ import { View } from 'react-native';
 import { ENV } from '@/app/config/env';
 import { Boton, Campo, Cargando, Discreto, Lista, Marcar, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
 import { hastaCuando, nombreDelNivel, SuNivel, SuPermiso } from '@/components/admin/niveles';
+import { SusPuertas } from '@/components/admin/puertas';
 import { TrackingCalendar } from '@/components/admin/TrackingCalendar';
 import { AdminNotesCard, ConversationTimeline } from '@/components/memory';
 import { useAdminRole, useFullPanel } from '@/hooks/use-admin-role';
@@ -137,6 +138,7 @@ export default function ClienteScreen() {
     case 'cuenta': return <Cuenta {...props} />;
     // Al volver, «Su cuenta» se lee de nuevo: la copia guardada ya no sirve.
     case 'nivel': return <SuNivel id={id} yo={yo} nombre={primerNombre(d)} alCambiar={() => guardados.delete(id)} />;
+    case 'puertas': return <SusPuertas id={id} nombre={primerNombre(d)} />;
     case 'permiso': return <SuPermiso id={id} yo={yo} nombre={primerNombre(d)} nombreCompleto={d.detalle.name} alCambiar={() => guardados.delete(id)} />;
     default: return <Portada {...props} />;
   }
@@ -645,6 +647,7 @@ function Cuenta({ id, yo, d, cambiar, ir }: VistaProps) {
       <Pliegue titulo="Más opciones">
         {completo && (
           <Lista items={[
+            { titulo: 'Qué puede abrir', detalle: 'Cada espacio de la app, abierto o cerrado, y sus cambios', onPress: () => ir('?v=puertas') },
             { titulo: 'Su permiso', detalle: 'Qué puede abrir del panel del equipo', onPress: () => ir('?v=permiso') },
             { titulo: 'Todo el detalle', detalle: 'Cursos, rol, historial y lo que hace en la app', onPress: () => router.push(`/admin/usuarios/${id}` as never) },
           ]} />

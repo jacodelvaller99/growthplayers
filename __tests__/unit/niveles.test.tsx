@@ -170,12 +170,12 @@ describe('permisos', () => {
 
 describe('lo que se escribe', () => {
   const pasos = () => mockOps.map((o) => `${o.t}:${o.op}`);
-  it('dar un nivel: abre el acceso, lo anota, cierra lo anterior y queda en el historial', async () => {
+  it('dar un nivel: abre el acceso, lo anota, con su programa, y cierra lo anterior', async () => {
     mockRespuesta = (o) => (o.op === 'insert' ? { id: 'nueva' } : []);
     await darNivel({ adminId: 'yo', userId: 'ana', nivel: NIVELES[1], hasta: '2027-12-24T00:00:00Z' });
-    expect(pasos()).toEqual(['admin_sync_tier:rpc', 'user_memberships:insert', 'user_memberships:update', 'admin_audit_log:insert']);
+    expect(pasos()).toEqual(['admin_sync_tier:rpc', 'user_memberships:insert', 'user_memberships:update']);
     expect(mockOps[0].v).toEqual({ target_user: 'ana', new_tier: 'premium_plus', set_expires: true, new_expires_at: '2027-12-24T00:00:00Z' });
-    expect(mockOps[1].v).toMatchObject({ user_id: 'ana', notes: 'Dos', activated_by: 'nivel', status: 'active' });
+    expect(mockOps[1].v).toMatchObject({ user_id: 'ana', notes: 'Dos', activated_by: 'nivel', status: 'active', program_id: 'b' });
     expect(mockOps[2].filtros).toContainEqual(['neq', 'id', 'nueva']);
   });
   it('si la base no deja abrir el acceso, no se anota nada', async () => {
@@ -184,8 +184,8 @@ describe('lo que se escribe', () => {
     expect(pasos()).toEqual(['admin_sync_tier:rpc']);
   });
   it('quitar el nivel cierra el acceso antes que la membresía', async () => {
-    await quitarNivel({ adminId: 'yo', userId: 'ana' });
-    expect(pasos()).toEqual(['admin_sync_tier:rpc', 'user_memberships:update', 'admin_audit_log:insert']);
+    await quitarNivel({ userId: 'ana' });
+    expect(pasos()).toEqual(['admin_sync_tier:rpc', 'user_memberships:update']);
     expect(mockOps[0].v.new_tier).toBe('free');
   });
   it('volver a cliente le devuelve el nivel que tenía, con su fecha', async () => {
@@ -203,15 +203,14 @@ describe('lo que se escribe', () => {
   });
   it('el panel completo que la base revierte en silencio se dice', async () => {
     mockRespuesta = (o) => (o.op === 'update' ? [{ full_admin_panel: false }] : []);
-    await expect(ponerPanel({ adminId: 'yo', userId: 'ana', completo: true })).rejects.toThrow('Solo un SuperAdmin');
-    expect(mockOps.some((o) => o.t === 'admin_audit_log')).toBe(false);
+    await expect(ponerPanel({ userId: 'ana', completo: true })).rejects.toThrow('Solo un SuperAdmin');
   });
   it('closer: reactiva al que ya estaba y crea al que no', async () => {
     mockRespuesta = (o) => (o.op === 'update' ? [{ user_id: 'ana' }] : []);
-    await ponerCloser({ adminId: 'yo', userId: 'ana', nombre: 'Ana Ruiz', activo: true });
-    expect(pasos()).toEqual(['sales_closers:update', 'admin_audit_log:insert']);
+    await ponerCloser({ userId: 'ana', nombre: 'Ana Ruiz', activo: true });
+    expect(pasos()).toEqual(['sales_closers:update']);
     mockOps.length = 0; mockRespuesta = () => [];
-    await ponerCloser({ adminId: 'yo', userId: 'ana', nombre: 'Ana Ruiz', activo: true });
+    await ponerCloser({ userId: 'ana', nombre: 'Ana Ruiz', activo: true });
     expect(mockOps[1]).toMatchObject({ op: 'insert', v: { user_id: 'ana', nombre: 'Ana Ruiz', activo: true } });
   });
   it('el equipo incluye a quien solo vende', async () => {

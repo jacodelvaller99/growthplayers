@@ -46,6 +46,7 @@ jest.mock('@/lib/plaud', () => ({
 }));
 jest.mock('@/lib/admin/actions', () => ({ adminUpdateActionPlan: jest.fn().mockResolvedValue({ success: true }) }));
 jest.mock('@/lib/admin/niveles', () => ({}));
+jest.mock('@/lib/admin/puertas', () => ({}));
 jest.mock('@/components/admin/TrackingCalendar', () => ({ TrackingCalendar: () => null }));
 jest.mock('@/components/memory', () => ({ AdminNotesCard: () => null, ConversationTimeline: () => null }));
 
