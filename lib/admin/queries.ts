@@ -165,9 +165,16 @@ export async function fetchSaleCalls(days: number): Promise<{ summary: string; n
   try {
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
     const { data } = await supa.from('plaud_imports')
-      .select('plaud_summary,client_label').eq('kind', 'sale').gte('recorded_at', since)
+      .select('plaud_summary,client_label,client_email').eq('kind', 'sale').gte('recorded_at', since)
       .order('recorded_at', { ascending: false }).limit(30);
-    return ((data ?? []) as any[]).filter((r) => r.plaud_summary).map((r) => ({ summary: String(r.plaud_summary), nombre: r.client_label ?? null }));
+    // Una por persona, la más nueva: el mínimo de 3 cuenta personas, no llamadas repetidas.
+    const vistas = new Set<string>();
+    return ((data ?? []) as any[]).filter((r) => {
+      const quien = r.client_email ?? r.client_label;
+      if (!r.plaud_summary || (quien && vistas.has(quien))) return false;
+      vistas.add(quien);
+      return true;
+    }).map((r) => ({ summary: String(r.plaud_summary), nombre: r.client_label ?? null }));
   } catch (e) {
     logSilentError('admin.fetchSaleCalls', e);
     return [];
@@ -465,16 +472,19 @@ export async function fetchUsers(search?: string): Promise<AdminUser[]> {
   const adminMap: Record<string, boolean> = {};
   const superMap: Record<string, boolean> = {};
   const mentorMap: Record<string, boolean> = {};
+  const closers = new Set<string>();
   // El email NO está en la vista user_progress, solo en la tabla user_profiles.
   // Sin este mapa la lista lo dejaba en '' y la búsqueda por email jamás
   // encontraba nada — y el admin no podía dispararle un enlace de recuperación.
   const emailMap: Record<string, string> = {};
   if (ids.length > 0) {
-    const [membRes, profRes, mailRes] = await Promise.allSettled([
+    const [membRes, profRes, mailRes, closRes] = await Promise.allSettled([
       supa.from('user_memberships').select('user_id, product').eq('status', 'active').in('user_id', ids),
       intel.profiles().select('id, is_admin, is_superadmin, is_mentor').in('id', ids),
       supa.from('user_profiles').select('user_id, email').in('user_id', ids),
+      supa.from('sales_closers').select('user_id').eq('solo_closer', true),
     ]);
+    if (closRes.status === 'fulfilled') for (const c of (closRes.value.data ?? []) as { user_id: string }[]) closers.add(c.user_id);
     if (mailRes.status === 'fulfilled') {
       for (const u of (mailRes.value.data ?? []) as Array<{ user_id: string; email: string | null }>) {
         if (u.email) emailMap[u.user_id] = u.email;
@@ -514,6 +524,7 @@ export async function fetchUsers(search?: string): Promise<AdminUser[]> {
     is_admin: adminMap[p.user_id] ?? false,
     is_superadmin: superMap[p.user_id] ?? false,
     is_mentor: mentorMap[p.user_id] ?? false,
+    is_closer: closers.has(p.user_id),
     created_at: p.last_checkin_date as string ?? '',
   }));
 

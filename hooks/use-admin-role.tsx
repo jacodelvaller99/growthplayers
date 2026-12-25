@@ -8,7 +8,7 @@
  */
 import { createContext, useContext, type ReactNode } from 'react';
 
-export type AdminRole = 'admin' | 'mentor' | null;
+export type AdminRole = 'admin' | 'mentor' | 'closer' | null;
 
 const AdminRoleContext = createContext<AdminRole>(null);
 const FullPanelContext = createContext(false);
@@ -23,7 +23,7 @@ export function AdminRoleProvider({
   );
 }
 
-/** 'admin' = acceso completo. 'mentor' = restringido a sus propios clientes. */
+/** 'admin' = acceso completo. 'mentor' = restringido a sus propios clientes. 'closer' = solo Ventas. */
 export function useAdminRole(): AdminRole {
   return useContext(AdminRoleContext);
 }

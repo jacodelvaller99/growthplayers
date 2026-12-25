@@ -106,6 +106,7 @@ Deno.serve(async (req: Request) => {
     // las borramos a mano como defensa en profundidad: si en prod hubiera drift de
     // schema (un FK sin CASCADE), igual no queda PII. allSettled tolera no-ops.
     await Promise.allSettled([
+      adminSupabase.from('sales_closers').delete().eq('user_id', userId),
       // Core loop + lecciones
       adminSupabase.from('mentor_messages').delete().eq('user_id', userId),
       adminSupabase.from('mentor_conversations').delete().eq('user_id', userId),

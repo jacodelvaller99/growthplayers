@@ -14,6 +14,8 @@ export interface AdminUser {
   is_admin?: boolean;
   is_superadmin?: boolean;
   is_mentor?: boolean;
+  /** Su cuenta nació para vender: no es un cliente. */
+  is_closer?: boolean;
   subscription_tier?: string;
   sovereign_score?: number;
   streak?: number;

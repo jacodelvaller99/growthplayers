@@ -41,6 +41,8 @@ const ITEMS: Item[] = [
   { titulo: 'Cerrar una llamada de venta', claves: 'closer colgar oferta resultado', ruta: '/admin/tablero?v=llamada', quien: 'completo' },
   { titulo: 'Cobros', claves: 'cuotas pendientes vencidas por cobrar dinero', ruta: '/admin/tablero?v=cobros', quien: 'completo' },
   { titulo: 'Contratos', claves: 'contrato acuerdo firma firmado cliente pdf', ruta: '/admin/tablero?v=contratos', quien: 'completo' },
+  { titulo: 'Closers', claves: 'vendedores ventas acceso rango permisos equipo comercial', ruta: '/admin/closers', quien: 'completo' },
+  { titulo: 'Qué decir en una venta', claves: 'guion closer objeciones guía llamada', ruta: '/admin/tablero?v=guia', quien: 'completo' },
   { titulo: 'Ventas', claves: 'llamadas objeciones', ruta: '/admin/ventas', quien: 'completo' },
   { titulo: 'Lista completa de clientes', claves: 'usuarios cuentas rol correo', ruta: '/admin/usuarios', quien: 'completo' },
   { titulo: 'Quién podría irse', claves: 'riesgo retención', ruta: '/admin/mission-control', quien: 'completo' },

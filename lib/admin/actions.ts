@@ -261,6 +261,14 @@ async function createUserViaSignUp(params: {
   return { userId, needsConfirm: !data.session };
 }
 
+/** 12 caracteres al azar, sin los que se confunden al dictarlos (0/O, 1/l/I).
+ * null si el equipo no tiene azar seguro (app nativa): ahí la escribe quien crea. */
+export function claveTemporal(): string | null {
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') return null;
+  const abc = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  return Array.from(globalThis.crypto.getRandomValues(new Uint8Array(12)), (b) => abc[b % abc.length]).join('');
+}
+
 export async function createUserProfile(params: {
   adminId: string;
   email: string;

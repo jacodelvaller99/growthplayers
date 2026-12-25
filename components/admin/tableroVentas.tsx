@@ -6,9 +6,10 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { Boton, Campo, Discreto, Nota, Pliegue } from '@/components/admin/paso';
 import { Fonts, palette, spacing } from '@/constants/theme';
 import { alpha } from '@/constants/themeColors';
+import { useFullPanel } from '@/hooks/use-admin-role';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
-import { anotarIntento, armarCuotas, cerrarLlamada, deshacerLlamada, marcarCobrada } from '@/lib/admin/ventas';
+import { anotarIntento, armarCuotas, asignarCloser, cerrarLlamada, deshacerLlamada, fetchClosers, marcarCobrada, type CloserFila } from '@/lib/admin/ventas';
 import {
   abierta, ASISTIO, CIERRE_VACIO, cobros, cuotasDe, esFecha, cuando, cuandoLlamar, enPeriodo, estadoDe, faltaEnCierre, fechasDe, intentosDe, llamadasCsv,
   llamadasDe, monto, MOTIVOS, pct as tasaTexto, PERIODOS, POCOS, QUE_PASO, RESULTADOS, resumen, sumar, tasas, usd,
@@ -18,13 +19,13 @@ import { generateUUID } from '@/lib/analytics';
 import { logSilentError } from '@/lib/observability';
 import { localDateKey } from '@/lib/utils';
 
-export type Vista = 'resumen' | 'llamadas' | 'llamada' | 'cobros' | 'contratos';
-const VISTAS: [Vista, string][] = [['resumen', 'Resumen'], ['llamadas', 'Llamadas'], ['llamada', 'Cerrar llamada'], ['cobros', 'Cobros'], ['contratos', 'Contratos']];
+export type Vista = 'guia' | 'resumen' | 'llamadas' | 'llamada' | 'cobros' | 'contratos';
+const VISTAS: [Vista, string][] = [['resumen', 'Resumen'], ['llamadas', 'Llamadas'], ['llamada', 'Cerrar llamada'], ['cobros', 'Cobros'], ['contratos', 'Contratos'], ['guia', 'Qué decir']];
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 export const fechaCorta = (f: string | null) => (f ? f.split('-').reverse().join('/') : 'sin fecha');
 
 export function Marco({ vista, ir, volver, children }: {
-  vista: Vista; ir: (v: Vista) => void; volver: () => void; children: ReactNode;
+  vista: Vista; ir: (v: Vista) => void; volver?: () => void; children: ReactNode;
 }) {
   const { isDesktop, isMobile } = useBreakpoint();
   const scroll = useRef<ScrollView>(null);
@@ -33,15 +34,17 @@ export function Marco({ vista, ir, volver, children }: {
     <ScrollView ref={scroll} style={s.root} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={[s.franja, isDesktop && s.franjaDesk, s.cabeza]}>
         <View style={s.inner}>
-          <Pressable onPress={volver} accessibilityRole="button" accessibilityLabel="Volver a Negocio" style={s.volver}>
-            <MaterialIcons name="arrow-back" size={18} color={palette.ash} />
-            <Text style={s.gris}>Negocio</Text>
-          </Pressable>
+          {volver && (
+            <Pressable onPress={volver} accessibilityRole="button" accessibilityLabel="Volver a Negocio" style={s.volver}>
+              <MaterialIcons name="arrow-back" size={18} color={palette.ash} />
+              <Text style={s.gris}>Negocio</Text>
+            </Pressable>
+          )}
           <View style={[s.tabs, isMobile && s.tabsMovil]} accessibilityRole="tablist">
             {VISTAS.map(([k, t]) => (
               <Pressable key={k} onPress={() => ir(k)} accessibilityRole="tab" accessibilityState={{ selected: k === vista }}
                 accessibilityLabel={t} style={[s.tab, k === vista && s.tabOn]}>
-                <Text style={[s.gris, isMobile && s.tabTextoMovil, k === vista && s.tabTextoOn]}>{isMobile && k === 'llamada' ? 'Cerrar' : t}</Text>
+                <Text style={[s.gris, isMobile && s.tabTextoMovil, k === vista && s.tabTextoOn]}>{isMobile && k === 'llamada' ? 'Cerrar' : isMobile && k === 'guia' ? 'Guía' : t}</Text>
               </Pressable>
             ))}
           </View>
@@ -87,6 +90,7 @@ function Celda({ suma }: { suma: Suma }) {
 
 export function Resumen({ ventas: todo }: { ventas: Ventas }) {
   const { isDesktop, isMobile } = useBreakpoint();
+  const panel = useFullPanel();
   const [periodo, setPeriodo] = useState<Periodo>('todo');
   const [otras, setOtras] = useState({ desde: '', hasta: '' });
   const { ventas, sinFecha } = useMemo(() => {
@@ -123,8 +127,8 @@ export function Resumen({ ventas: todo }: { ventas: Ventas }) {
             : `${plural(total, 'llamada', 'llamadas')}, ${r.ventas === 0 && sinResultado > 0 ? 'ventas sin dato' : `${plural(r.ventas, 'venta', 'ventas')}, ${usd(r.vendido.valor).replace(' ', '\u00a0')}`}.`}
         </Titulo>
         <Text style={s.sub}>
-          {total === 0 ? (todo.llamadas.length ? 'Elige otro periodo.' : 'Aparecen aquí cuando el equipo cierre la primera.')
-            : `${contactos}${r.sinAsistencia ? ` En ${plural(r.sinAsistencia, 'llamada', 'llamadas')} falta anotar si la persona asistió.` : ''}`}
+          {total === 0 ? (todo.llamadas.length ? 'Elige otro periodo.' : panel ? 'Aparecen aquí cuando el equipo cierre la primera.' : 'Cuando cuelgues la primera, anótala en «Cerrar llamada».')
+            : `${panel ? contactos : 'Son solo tus llamadas.'}${r.sinAsistencia ? ` En ${plural(r.sinAsistencia, 'llamada', 'llamadas')} falta anotar si la persona asistió.` : ''}`}
         </Text>
         {total > 0 && (
           <View style={s.embudo}>
@@ -177,7 +181,7 @@ export function Resumen({ ventas: todo }: { ventas: Ventas }) {
         )}
 
         <View style={[s.dos, isDesktop && s.dosDesk]}>
-          <View style={isDesktop && s.tres5}>
+          {panel && <View style={isDesktop && s.tres5}>
             <Text accessibilityRole="header" style={s.h2}>Qué campaña trajo la plata</Text>
             {r.campanas.length === 0 ? <Nota>Todavía no hay campañas anotadas.</Nota> : (
               <View style={s.tabla}>
@@ -200,7 +204,7 @@ export function Resumen({ ventas: todo }: { ventas: Ventas }) {
                 <Text style={[s.chico, s.pieTabla]}>Valores en USD.</Text>
               </View>
             )}
-          </View>
+          </View>}
           <View style={isDesktop && s.dos5}>
             <Text accessibilityRole="header" style={s.h2}>Por qué no compraron</Text>
             {r.motivos.length === 0 && r.sinMotivo === 0 && (
@@ -217,14 +221,14 @@ export function Resumen({ ventas: todo }: { ventas: Ventas }) {
             </View>
           </View>
         </View>
-        <Pliegue titulo="De dónde sale cada dato">
+        {panel && <Pliegue titulo="De dónde sale cada dato">
           <Text style={s.gris}>
             Asistencia, oferta, resultado, motivo y cuotas: las cuatro preguntas de Cerrar llamada.{'\n'}
             Campañas, inversión, contactos y llamadas agendadas: se cargan aparte.{'\n'}
             Una venta cuenta en la fecha de su llamada. La inversión es de toda la campaña, por eso en un periodo sale sin dato.{'\n'}
             Este tablero no se conecta con Go High Level.
           </Text>
-        </Pliegue>
+        </Pliegue>}
       </Franja>
     </>
   );
@@ -278,7 +282,30 @@ const VACIO: Record<Cuales, string> = {
 };
 
 /** Todas las llamadas; primero, a quién hay que volver a llamar. */
-export function Llamadas({ ventas, cerrar }: { ventas: Ventas; cerrar: (id: string) => void }) {
+/** Solo panel completo: de quién es cada llamada. El closer la ve en cuanto se la pasan. */
+function DeQuien({ llamada, closers, recargar }: { llamada: Llamada; closers: CloserFila[]; recargar: () => Promise<void> }) {
+  const [abierto, setAbierto] = useState(false);
+  const [aviso, setAviso] = useState('');
+  const pasar = async (id: string) => {
+    setAviso('');
+    try { await asignarCloser(llamada.id, id === NADIE ? null : id); setAbierto(false); await recargar(); }
+    catch (e) { logSilentError('admin.tablero.asignar', e); setAviso('No se guardó. Inténtalo de nuevo.'); }
+  };
+  const de = closers.find((c) => c.user_id === llamada.closer_id)?.nombre;
+  if (!abierto) return <Discreto label={de ? `La atiende ${de}` : 'Pasar a un closer'} onPress={() => setAbierto(true)} />;
+  return (
+    <View style={s.form}>
+      <Opciones titulo="¿Quién la atiende?" valor={llamada.closer_id ?? NADIE} elegir={pasar}
+        opciones={[...closers.filter((c) => c.activo || c.user_id === llamada.closer_id).map((c): [string, string] => [c.user_id, c.nombre]), [NADIE, 'Nadie todavía']]} />
+      {!!aviso && <View accessibilityRole="alert"><Nota error>{aviso}</Nota></View>}
+    </View>
+  );
+}
+
+export function Llamadas({ ventas, cerrar, recargar }: { ventas: Ventas; cerrar: (id: string) => void; recargar: () => Promise<void> }) {
+  const panel = useFullPanel();
+  const [closers, setClosers] = useState<CloserFila[]>([]);
+  useEffect(() => { if (panel) fetchClosers().then(setClosers, (e) => logSilentError('admin.tablero.closers', e)); }, [panel]);
   const hoy = localDateKey(new Date());
   const listas = useMemo(() => llamadasDe(ventas, hoy), [ventas, hoy]);
   const [cuales, setCuales] = useState<Cuales>('volver');
@@ -307,6 +334,7 @@ export function Llamadas({ ventas, cerrar }: { ventas: Ventas; cerrar: (id: stri
               </Text>
               {abierta(l) && <Text style={[s.chico, !!l.seguimiento && l.seguimiento < hoy && s.vencida]}>{cuandoLlamar(l.seguimiento, hoy)}</Text>}
             </View>
+            {closers.length > 0 && <DeQuien llamada={l} closers={closers} recargar={recargar} />}
             {(abierta(l) || l.asistio === null) && (
               <View style={s.acciones}><Discreto label={abierta(l) ? 'Anotar la nueva llamada' : 'Anotar cómo terminó'} onPress={() => cerrar(l.id)} /></View>
             )}
@@ -318,6 +346,7 @@ export function Llamadas({ ventas, cerrar }: { ventas: Ventas; cerrar: (id: stri
   );
 }
 
+const NADIE = 'nadie';
 const NUEVA = 'nueva';
 const SIN_CAMPANA = 'sin';
 
@@ -445,6 +474,8 @@ export function CerrarLlamada({ ventas, elegida, recargar, verContrato }: {
 }
 
 export function Cobros({ ventas, recargar }: { ventas: Ventas; recargar: () => Promise<void> }) {
+  // Un closer ve quién le debe a la empresa; confirmar el dinero es del panel completo.
+  const panel = useFullPanel();
   const lista = useMemo(() => cobros(ventas, localDateKey(new Date())), [ventas]);
   const vencidas = lista.filter((x) => x.dias !== null && x.dias < 0);
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -534,11 +565,11 @@ export function Cobros({ ventas, recargar }: { ventas: Ventas; recargar: () => P
               </View>
               {x.intento.intentos > 0 && <Text style={s.chico}>{intentosDe(x.intento)}</Text>}
               <View style={s.acciones}>
-                {x.anotada && x.dias !== null && intentando !== x.id && (
+                {panel && x.anotada && x.dias !== null && intentando !== x.id && (
                   <Discreto label="Anotar intento" onPress={() => { setIntentando(x.id); setAviso(''); }} disabled={!!ocupado} />
                 )}
-                {x.anotada && <Discreto label="Marcar cobrada" onPress={() => marcar(x, true)} disabled={!!ocupado} />}
-                {x.dias === null && plan?.id !== x.id && (
+                {panel && x.anotada && <Discreto label="Marcar cobrada" onPress={() => marcar(x, true)} disabled={!!ocupado} />}
+                {panel && x.dias === null && plan?.id !== x.id && (
                   <Discreto label="Poner fechas" onPress={() => { setPlan({ id: x.id, vence: '', cuotas: '1' }); setAviso(''); }} disabled={!!ocupado} />
                 )}
               </View>
