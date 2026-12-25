@@ -2,7 +2,7 @@
  * Render smoke tests de Eventos (El Círculo F5): lista con tabs + detalle con
  * RSVP/asistentes/cupo. Flag ON mockeado; IO de lib/circle mockeado.
  */
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 jest.mock('expo-router', () => ({
@@ -29,6 +29,9 @@ jest.mock('@/components/Avatar', () => {
   const R = require('react');
   return { Avatar: () => R.createElement(RN.View) };
 });
+
+const mockAlerta = jest.fn();
+jest.mock('@/lib/confirm', () => ({ showAlert: (...a: unknown[]) => mockAlerta(...a) }));
 
 const EVENT = {
   id: 'e1', space_id: null, created_by: 'me', title: 'Caminata de fundadores',
@@ -75,10 +78,15 @@ describe('Eventos (El Círculo) — render smoke', () => {
     render(<EventoDetalleScreen />);
     await waitFor(() => expect(screen.getByText('Caminata de fundadores')).toBeTruthy());
     expect(screen.getByText('Beto')).toBeTruthy();
-    expect(screen.getByText('2/12 cupos')).toBeTruthy();
-    // Soy el creador → puedo cancelar
-    expect(screen.getByText('CANCELAR EVENTO')).toBeTruthy();
-    // 1 en "tal vez"
-    expect(screen.getByText('1 más en "tal vez"')).toBeTruthy();
+    expect(screen.getByText('2 de 12')).toBeTruthy();
+    expect(screen.getByText('1 más dijo tal vez.')).toBeTruthy();
+    // Soy quien lo creó: puedo cancelarlo, y de verdad cancela.
+    fireEvent.press(screen.getByText('MÁS'));
+    fireEvent.press(screen.getByText('Cancelar el evento'));
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { cancelEvent } = require('@/lib/circle');
+    const si = mockAlerta.mock.calls[0][2].find((b: { style: string }) => b.style === 'destructive');
+    await act(async () => { await si.onPress(); });
+    expect(cancelEvent).toHaveBeenCalledWith('e1');
   });
 });

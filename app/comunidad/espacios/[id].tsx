@@ -1,479 +1,183 @@
 /**
- * EL CÍRCULO — Detalle de espacio: identidad + eventos del espacio + feed propio.
- *
- * El feed replica el contrato de moderación de la plaza (App Store 1.2):
- * filtro de contenido al publicar, reportar post, bloquear autor (filtra),
- * y el espacio mismo es reportable desde el menú. space_id scoping en BD.
+ * Un espacio: su muro y sus eventos. Moderación como en la plaza (App Store 1.2):
+ * filtro al publicar, reportar publicación o espacio, y bloquear a quien publica.
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallback, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ENV } from '@/app/config/env';
 import { Avatar } from '@/components/Avatar';
-import { CircleDisabled, CircleEmpty, CommentSheet, EmojiReactionBar, EventCard } from '@/components/circle';
-import { GoldDivider, useScreen } from '@/components/polaris';
-import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
-import { REPORT_REASONS, containsBannedContent } from '@/data/moderation';
+import { CommentSheet, EmojiReactionBar, ReportReasonSheet } from '@/components/circle';
+import { Aviso, Campo, Discreto, Renglon, SinDatos, Titulo, useCarga } from '@/components/circulo-piezas';
+import { BotonOro, Pantalla, Pliegue } from '@/components/pantalla';
+import { Fonts, palette } from '@/constants/theme';
+import { containsBannedContent } from '@/data/moderation';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import {
-  fetchBlockedIds,
-  fetchEvents,
-  fetchMyMemberships,
-  fetchNamesFor,
-  fetchReactionsFor,
-  fetchSpace,
-  joinSpace,
-  leaveSpace,
-  removePostReaction,
-  reportTarget,
-  setPostReaction,
+  fetchBlockedIds, fetchEvents, fetchMyMemberships, fetchNamesFor, fetchReactionsFor, fetchSpace,
+  joinSpace, leaveSpace, removePostReaction, reportTarget, setPostReaction,
 } from '@/lib/circle';
-import {
-  groupReactions,
-  isUpcoming,
-  type CircleEvent,
-  type PostReaction,
-  type Space,
-} from '@/lib/circleLogic';
+import { formatEventDate, groupReactions, isUpcoming, type PostReaction } from '@/lib/circleLogic';
+import { showAlert } from '@/lib/confirm';
 import { supabase } from '@/lib/supabase';
 
- 
-const anyDb = supabase as any;
+const db: any = supabase;
+interface Publicacion { id: string; user_id: string; content: string; comments_count: number; created_at: string; autor: string; avatar: string | null }
 
-interface SpacePost {
-  id: string;
-  user_id: string;
-  content: string;
-  likes_count: number;
-  comments_count: number;
-  created_at: string;
-  author_name: string;
-  author_avatar: string | null;
+function hace(iso: string): string {
+  const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (min < 1) return 'ahora';
+  if (min < 60) return `hace ${min} min`;
+  return min < 1440 ? `hace ${Math.floor(min / 60)} h` : `hace ${Math.floor(min / 1440)} d`;
 }
 
-function timeAgo(iso: string): string {
-  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (diff < 60) return 'ahora';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
-  return `${Math.floor(diff / 86400)}d`;
+async function leerMuro(espacio: string, bloqueados: Set<string>): Promise<{ muro: Publicacion[]; reacciones: PostReaction[] }> {
+  const { data } = await db.from('community_posts').select('id, user_id, content, comments_count, created_at')
+    .eq('space_id', espacio).order('created_at', { ascending: false }).limit(80).throwOnError();
+  const filas = ((data ?? []) as any[]).filter((p) => !bloqueados.has(p.user_id));
+  const [nombres, reacciones] = await Promise.all([fetchNamesFor(filas.map((p) => p.user_id)), fetchReactionsFor(filas.map((p) => p.id))]);
+  return {
+    muro: filas.map((p) => ({ ...p, comments_count: p.comments_count ?? 0, autor: nombres[p.user_id]?.name ?? 'Miembro', avatar: nombres[p.user_id]?.avatar ?? null })),
+    reacciones,
+  };
 }
 
-export default function EspacioDetalleScreen() {
-  const sc = useScreen();
+export default function EspacioScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { userId } = useLifeFlow();
   const params = useLocalSearchParams<{ id?: string | string[] }>();
-  const spaceId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+  const [ocupado, setOcupado] = useState(false);
+  const [texto, setTexto] = useState('');
+  const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [comentarios, setComentarios] = useState<string | null>(null);
+  const [reporta, setReporta] = useState<{ tipo: 'post' | 'space'; id: string } | null>(null);
+  const { d, setD, falla, cargar } = useCarga(useCallback(async () => {
+    const [espacio, mias, eventos, bloqueados] = await Promise.all([fetchSpace(id), fetchMyMemberships(userId ?? null), fetchEvents(id), fetchBlockedIds(userId ?? null)]);
+    const ahora = new Date();
+    return {
+      espacio, soy: mias.some((m) => m.space_id === id),
+      eventos: eventos.filter((e) => isUpcoming(e, ahora) && !bloqueados.has(e.created_by)).slice(0, 3),
+      ...(await leerMuro(id, bloqueados)),
+    };
+  }, [id, userId]));
+  if (!d) return <SinDatos meta="ESPACIO" falla={falla} otra={cargar} />;
+  const x = d.espacio;
+  if (!x) return <Pantalla meta="ESPACIO" title="Ya no está." sub="Este espacio se cerró o no lo tienes abierto." />;
 
-  const [space, setSpace] = useState<Space | null>(null);
-  const [isMember, setIsMember] = useState(false);
-  const [events, setEvents] = useState<CircleEvent[]>([]);
-  const [posts, setPosts] = useState<SpacePost[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const [newPost, setNewPost] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [postError, setPostError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  // Acciones (reportar post/espacio, bloquear autor)
-  const [actionPost, setActionPost] = useState<SpacePost | null>(null);
-  const [reportKind, setReportKind] = useState<'post' | 'space' | null>(null);
-  const [reportBusy, setReportBusy] = useState(false);
-
-  // Interacción rica (F4): reacciones agrupadas por post + hoja de comentarios
-  const [reactions, setReactions] = useState<Record<string, PostReaction[]>>({});
-  const [commentsFor, setCommentsFor] = useState<string | null>(null);
-
-  const loadPosts = useCallback(async (blocked: Set<string>) => {
-    if (!spaceId) return;
-    try {
-      const { data, error } = await anyDb
-        .from('community_posts')
-        .select('id, user_id, content, likes_count, comments_count, created_at')
-        .eq('space_id', spaceId)
-        .order('created_at', { ascending: false })
-        .limit(80);
-      if (error || !data) { setPosts([]); return; }
-
-      const visible = (data as any[]).filter((p) => !blocked.has(p.user_id as string));
-      const names = await fetchNamesFor(visible.map((p) => p.user_id as string));
-      // Reacciones en LOTE (una query para todos los posts visibles)
-      const rx = await fetchReactionsFor(visible.map((p) => p.id as string));
-      const rxMap: Record<string, PostReaction[]> = {};
-      for (const r of rx) (rxMap[r.post_id] ??= []).push(r);
-      setReactions(rxMap);
-      setPosts(visible.map((p) => ({
-        id: p.id,
-        user_id: p.user_id,
-        content: p.content,
-        likes_count: p.likes_count ?? 0,
-        comments_count: p.comments_count ?? 0,
-        created_at: p.created_at,
-        author_name: names[p.user_id]?.name ?? 'Miembro',
-        author_avatar: names[p.user_id]?.avatar ?? null,
-      })));
-    } catch { setPosts([]); }
-  }, [spaceId]);
-
-  const load = useCallback(async () => {
-    if (!spaceId) return;
-    const [sp, memberships, evts, blocked] = await Promise.all([
-      fetchSpace(spaceId),
-      fetchMyMemberships(userId ?? null),
-      fetchEvents(spaceId),
-      fetchBlockedIds(userId ?? null),
-    ]);
-    setSpace(sp);
-    setIsMember(memberships.some((m) => m.space_id === spaceId));
-    const now = new Date();
-    setEvents(evts.filter((e) => isUpcoming(e, now) && !blocked.has(e.created_by)).slice(0, 3));
-    await loadPosts(blocked);
-    setLoading(false);
-    setRefreshing(false);
-  }, [spaceId, userId, loadPosts]);
-
-  useEffect(() => { load(); }, [load]);
-
-  if (!ENV.socialSpacesEnabled) {
-    return <View style={[sc.root, { paddingTop: insets.top }]}><CircleDisabled /></View>;
-  }
-
-  const handleJoinLeave = async () => {
-    if (!userId || !spaceId || busy) return;
-    setBusy(true);
-    if (isMember) {
-      const res = await leaveSpace(userId, spaceId);
-      if (res.success) setIsMember(false);
-    } else {
-      const res = await joinSpace(userId, spaceId);
-      if (res.success) setIsMember(true);
-    }
-    setBusy(false);
+  const entrarOSalir = async () => {
+    if (!userId || ocupado) return;
+    setOcupado(true); setAviso(null);
+    const r = d.soy ? await leaveSpace(userId, id) : await joinSpace(userId, id);
+    if (r.success) await cargar(); else setAviso({ texto: r.error ?? 'No se guardó. Inténtalo de nuevo.', error: true });
+    setOcupado(false);
   };
-
-  const submitPost = async () => {
-    if (!userId || !spaceId || !newPost.trim() || submitting) return;
-    const text = newPost.trim();
-    if (containsBannedContent(text)) {
-      setPostError('Tu mensaje contiene lenguaje que no respeta las normas de la comunidad. Edítalo para continuar.');
-      return;
-    }
-    setPostError(null);
-    setSubmitting(true);
-    try {
-      await anyDb.from('community_posts').insert({ user_id: userId, content: text, space_id: spaceId, is_pinned: false }).throwOnError();
-      setNewPost('');
-      const blocked = await fetchBlockedIds(userId);
-      await loadPosts(blocked);
-    } catch {
-      setPostError('No se pudo publicar. Inténtalo de nuevo.');
-    }
-    setSubmitting(false);
+  const publicar = async () => {
+    const t = texto.trim();
+    if (!userId || !t || ocupado) return;
+    if (containsBannedContent(t)) { setAviso({ texto: 'Tu mensaje no respeta las normas de la comunidad. Edítalo para continuar.', error: true }); return; }
+    setOcupado(true); setAviso(null);
+    const { error } = await db.from('community_posts').insert({ user_id: userId, content: t, space_id: id, is_pinned: false });
+    if (error) setAviso({ texto: 'No se publicó. Lo que escribiste sigue aquí.', error: true }); else { setTexto(''); await cargar(); }
+    setOcupado(false);
   };
-
-  /** Reacción con semántica replace (una por usuario). type=null → quitar. */
-  const handleReaction = async (post: SpacePost, type: string | null) => {
+  /** Una reacción por persona; null la quita. */
+  const reaccionar = async (post: string, tipo: string | null) => {
     if (!userId) return;
-    // Optimista sobre el mapa de reacciones
-    setReactions((prev) => {
-      const list = (prev[post.id] ?? []).filter((r) => r.user_id !== userId);
-      if (type) list.push({ post_id: post.id, user_id: userId, type });
-      return { ...prev, [post.id]: list };
-    });
-    const res = type
-      ? await setPostReaction(userId, post.id, type)
-      : await removePostReaction(userId, post.id);
-    if (!res.success) {
-      const blocked = await fetchBlockedIds(userId);
-      await loadPosts(blocked);
-    }
+    const antes = d.reacciones;
+    setD({ ...d, reacciones: [...antes.filter((r) => r.post_id !== post || r.user_id !== userId), ...(tipo ? [{ post_id: post, user_id: userId, type: tipo }] : [])] });
+    const r = tipo ? await setPostReaction(userId, post, tipo) : await removePostReaction(userId, post);
+    if (!r.success) { setD((v) => v && { ...v, reacciones: antes }); setAviso({ texto: 'No se guardó tu reacción.', error: true }); }
   };
-
-  const submitReport = async (reason: string) => {
-    if (!userId || !reportKind) return;
-    setReportBusy(true);
-    const targetId = reportKind === 'space' ? spaceId! : actionPost!.id;
-    const res = await reportTarget(userId, reportKind, targetId, reason);
-    setNotice(res.success
-      ? 'Gracias. Tu reporte fue enviado al equipo de moderación.'
-      : 'No pudimos enviar el reporte. Inténtalo de nuevo.');
-    setReportBusy(false);
-    setReportKind(null);
-    setActionPost(null);
+  const reportar = async (motivo: string) => {
+    const r = reporta;
+    setReporta(null); setAbierta(null);
+    if (!userId || !r) return;
+    const res = await reportTarget(userId, r.tipo, r.id, motivo);
+    setAviso(res.success ? { texto: 'Gracias. Lo revisará el equipo.' } : { texto: 'No se envió el reporte. Inténtalo de nuevo.', error: true });
   };
-
-  const blockAuthor = async (post: SpacePost) => {
-    if (!userId || post.user_id === userId) { setActionPost(null); return; }
-    setPosts((prev) => prev.filter((p) => p.user_id !== post.user_id));
-    setActionPost(null);
-    try {
-      await anyDb.from('user_blocks').insert({ blocker_id: userId, blocked_id: post.user_id }).throwOnError();
-      setNotice(`Bloqueaste a ${post.author_name}. No verás más su contenido.`);
-    } catch {
-      setNotice(`No pudimos bloquear a ${post.author_name}. Inténtalo de nuevo.`);
-      await loadPosts(await fetchBlockedIds(userId));
-    }
-  };
-
+  const bloquear = (p: Publicacion) => showAlert('Bloquear miembro', `No verás más el contenido de ${p.autor}. ¿Continuar?`, [
+    { text: 'Cancelar', style: 'cancel' },
+    {
+      text: 'Bloquear', style: 'destructive',
+      onPress: async () => {
+        const { error } = await db.from('user_blocks').insert({ blocker_id: userId, blocked_id: p.user_id });
+        if (error) { setAviso({ texto: `No pudimos bloquear a ${p.autor}. Inténtalo de nuevo.`, error: true }); return; }
+        setD((v) => v && { ...v, muro: v.muro.filter((y) => y.user_id !== p.user_id) });
+      },
+    },
+  ]);
   return (
-    <KeyboardAvoidingView style={sc.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        contentContainerStyle={{ paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + 120 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={palette.goldText} />}>
+    <Pantalla
+      meta="ESPACIO" metaRight={`${x.members_count} ${x.members_count === 1 ? 'MIEMBRO' : 'MIEMBROS'}`} title={x.name} sub={x.description || undefined}
+      hero={d.soy ? undefined : <BotonOro label={ocupado ? 'ENTRANDO…' : 'UNIRME'} disabled={ocupado} onPress={() => { void entrarOSalir(); }} />} onRefresh={cargar}>
+      {aviso && <Aviso error={aviso.error}>{aviso.texto}</Aviso>}
+      {d.soy && (
+        <>
+          <Campo label="Comparte algo" placeholder="Con tus palabras" value={texto} onChangeText={setTexto} multiline maxLength={500} />
+          {!!texto.trim() && <BotonOro label={ocupado ? 'PUBLICANDO…' : 'PUBLICAR'} disabled={ocupado} onPress={() => { void publicar(); }} />}
+        </>
+      )}
+      {d.eventos.length > 0 && <Titulo>Lo que viene</Titulo>}
+      {d.eventos.map((e) => <Renglon key={e.id} titulo={e.title} detalle={formatEventDate(e.starts_at, e.timezone)} onPress={() => router.push(`/comunidad/eventos/${e.id}` as never)} />)}
 
-        <View style={s.header}>
-          <Pressable onPress={() => router.back()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Volver" hitSlop={8}>
-            <MaterialIcons name="arrow-back" size={20} color={palette.ash} />
-          </Pressable>
-          <Text style={s.title} numberOfLines={1}>{space?.name ?? 'ESPACIO'}</Text>
-          <Pressable
-            onPress={() => setReportKind('space')}
-            style={s.overflowBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Reportar este espacio">
-            <MaterialIcons name="flag" size={18} color={palette.smoke} />
-          </Pressable>
-        </View>
-
-        {loading ? (
-          <ActivityIndicator color={palette.goldText} style={{ marginTop: spacing.xxxl }} />
-        ) : !space ? (
-          <CircleEmpty icon="search-off" text="Este espacio ya no existe o fue archivado." />
-        ) : (
-          <>
-            {/* Identidad */}
-            <View style={s.identity}>
-              <Text style={s.identityEmoji}>{space.emoji ?? '◆'}</Text>
-              {!!space.description && <Text style={s.identityDesc}>{space.description}</Text>}
-              <Text style={s.identityMeta}>
-                {space.members_count} {space.members_count === 1 ? 'miembro' : 'miembros'}
-              </Text>
-              <Pressable
-                style={[isMember ? s.leaveBtn : s.joinBtn, busy && { opacity: 0.5 }]}
-                onPress={handleJoinLeave}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                accessibilityLabel={isMember ? 'Salir del espacio' : 'Unirme al espacio'}>
-                <Text style={isMember ? s.leaveBtnText : s.joinBtnText}>
-                  {isMember ? 'SALIR DEL ESPACIO' : 'UNIRME'}
-                </Text>
-              </Pressable>
+      <Titulo>El muro</Titulo>
+      {d.muro.length === 0 && <Aviso>{d.soy ? 'Todavía no hay nada. Abre la conversación.' : 'Todavía no hay nada publicado.'}</Aviso>}
+      {d.muro.map((p) => (
+        <View key={p.id} style={s.post}>
+          <View style={s.cabeza}>
+            <Avatar id={p.user_id} name={p.autor} uri={p.avatar ?? undefined} size={36} />
+            <Text style={s.autor}>{p.autor}</Text>
+            <Text style={s.hora}>{hace(p.created_at)}</Text>
+          </View>
+          <Text style={s.texto}>{p.content}</Text>
+          <View style={s.pie}>
+            <View style={s.reacciones}>
+              <EmojiReactionBar groups={groupReactions(d.reacciones.filter((r) => r.post_id === p.id), userId ?? null)} onSelect={(t) => { void reaccionar(p.id, t); }} disabled={!userId} />
             </View>
-
-            {/* Eventos del espacio */}
-            {events.length > 0 && (
-              <>
-                <GoldDivider inset label="EVENTOS DE ESTE ESPACIO" />
-                <View style={s.section}>
-                  {events.map((e) => (
-                    <EventCard key={e.id} event={e} onPress={() => router.push(`/comunidad/eventos/${e.id}` as never)} />
-                  ))}
-                </View>
-              </>
-            )}
-
-            {/* Composer (solo miembros) */}
-            <GoldDivider inset label="EL MURO" />
-            {isMember ? (
-              <View style={s.composer}>
-                <TextInput
-                  style={s.composerInput}
-                  placeholder="Comparte con este círculo…"
-                  placeholderTextColor={palette.smoke}
-                  value={newPost}
-                  onChangeText={setNewPost}
-                  multiline
-                  maxLength={500}
-                  accessibilityLabel="Escribir publicación para el espacio"
-                />
-                {postError && (
-                  <Text style={s.postError} accessibilityLiveRegion="polite" role="alert">{postError}</Text>
-                )}
-                <Pressable
-                  style={[s.postBtn, (submitting || !newPost.trim()) && { opacity: 0.5 }]}
-                  onPress={submitPost}
-                  disabled={submitting || !newPost.trim()}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: submitting || !newPost.trim() }}
-                  accessibilityLabel="Publicar en el espacio">
-                  {submitting
-                    ? <ActivityIndicator color={palette.ink} size="small" />
-                    : <Text style={s.postBtnText}>PUBLICAR</Text>}
-                </Pressable>
-              </View>
-            ) : (
-              <Text style={s.joinHint}>Únete al espacio para publicar en su muro.</Text>
-            )}
-
-            {/* Feed del espacio */}
-            <View style={s.section}>
-              {posts.length === 0 ? (
-                <CircleEmpty icon="forum" text={'Todavía no hay publicaciones.\nAbre la conversación.'} />
-              ) : (
-                posts.map((p) => (
-                  <View key={p.id} style={s.postCard}>
-                    <View style={s.postHead}>
-                      <Avatar id={p.user_id} name={p.author_name} uri={p.author_avatar ?? undefined} size={32} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.postAuthor}>{p.author_name}</Text>
-                        <Text style={s.postTime}>{timeAgo(p.created_at)}</Text>
-                      </View>
-                      <Pressable
-                        onPress={() => setActionPost(p)}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Acciones sobre la publicación de ${p.author_name}`}>
-                        <MaterialIcons name="more-horiz" size={18} color={palette.smoke} />
-                      </Pressable>
-                    </View>
-                    <Text style={s.postContent}>{p.content}</Text>
-                    <View style={s.postFooter}>
-                      <View style={{ flex: 1 }}>
-                        <EmojiReactionBar
-                          groups={groupReactions(reactions[p.id] ?? [], userId ?? null)}
-                          onSelect={(type) => handleReaction(p, type)}
-                          disabled={!userId}
-                        />
-                      </View>
-                      <Pressable
-                        style={s.commentBtn}
-                        onPress={() => setCommentsFor(p.id)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Comentarios: ${p.comments_count}. Abrir`}>
-                        <MaterialIcons name="chat-bubble-outline" size={15} color={palette.smoke} />
-                        <Text style={s.commentCount}>{p.comments_count}</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ))
-              )}
-            </View>
-          </>
-        )}
-
-        {notice && (
-          <Text style={s.notice} accessibilityLiveRegion="polite" role="alert">{notice}</Text>
-        )}
-      </ScrollView>
-
-      {/* Comentarios */}
-      <CommentSheet
-        postId={commentsFor}
-        userId={userId ?? null}
-        visible={!!commentsFor}
-        onClose={() => setCommentsFor(null)}
-        onCountChange={(postId, delta) =>
-          setPosts((prev) => prev.map((p) => p.id === postId
-            ? { ...p, comments_count: Math.max(0, p.comments_count + delta) }
-            : p))
-        }
-      />
-
-      {/* Action sheet: publicación */}
-      <Modal visible={!!actionPost && !reportKind} transparent animationType="fade" onRequestClose={() => setActionPost(null)}>
-        <Pressable style={s.sheetOverlay} onPress={() => setActionPost(null)} accessibilityRole="button" accessibilityLabel="Cerrar">
-          <View style={s.sheet}>
-            <Pressable style={s.sheetRow} onPress={() => setReportKind('post')} accessibilityRole="button" accessibilityLabel="Reportar publicación">
-              <MaterialIcons name="flag" size={18} color={palette.warning} />
-              <Text style={s.sheetText}>Reportar publicación</Text>
+            <Pressable style={s.icono} onPress={() => setComentarios(p.id)} accessibilityRole="button" accessibilityLabel={`Comentarios: ${p.comments_count}. Abrir`}>
+              <MaterialIcons name="chat-bubble-outline" size={18} color={palette.ash} />
+              <Text style={s.hora}>{p.comments_count}</Text>
             </Pressable>
-            {actionPost?.user_id !== userId && (
-              <Pressable style={s.sheetRow} onPress={() => actionPost && blockAuthor(actionPost)} accessibilityRole="button" accessibilityLabel={`Bloquear a ${actionPost?.author_name}`}>
-                <MaterialIcons name="block" size={18} color={palette.danger} />
-                <Text style={[s.sheetText, { color: palette.danger }]}>Bloquear a {actionPost?.author_name}</Text>
-              </Pressable>
-            )}
+            <Pressable style={s.icono} onPress={() => setAbierta(abierta === p.id ? null : p.id)} accessibilityRole="button"
+              accessibilityState={{ expanded: abierta === p.id }} accessibilityLabel={`Más sobre la publicación de ${p.autor}`}>
+              <MaterialIcons name="more-horiz" size={20} color={palette.ash} />
+            </Pressable>
           </View>
-        </Pressable>
-      </Modal>
-
-      {/* Selector de razón de reporte (post o espacio) */}
-      <Modal visible={!!reportKind} transparent animationType="fade" onRequestClose={() => { setReportKind(null); setActionPost(null); }}>
-        <Pressable style={s.sheetOverlay} onPress={() => { setReportKind(null); setActionPost(null); }} accessibilityRole="button" accessibilityLabel="Cerrar">
-          <View style={s.sheet}>
-            <Text style={s.sheetTitle}>
-              {reportKind === 'space' ? '¿Por qué reportas este espacio?' : '¿Por qué reportas esta publicación?'}
-            </Text>
-            {REPORT_REASONS.map((r) => (
-              <Pressable
-                key={r.value}
-                style={[s.sheetRow, reportBusy && { opacity: 0.5 }]}
-                disabled={reportBusy}
-                onPress={() => submitReport(r.value)}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: reportBusy }}
-                accessibilityLabel={`Reportar por: ${r.label}`}>
-                <Text style={s.sheetText}>{r.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      </Modal>
-    </KeyboardAvoidingView>
+          {abierta === p.id && (
+            <View style={s.mas}>
+              <Discreto label="Reportar" onPress={() => setReporta({ tipo: 'post', id: p.id })} />
+              {p.user_id !== userId && <Discreto peligro label={`Bloquear a ${p.autor}`} onPress={() => bloquear(p)} />}
+            </View>
+          )}
+        </View>
+      ))}
+      <Pliegue label="MÁS" last>
+        {d.soy && <Discreto label="Salir de este espacio" disabled={ocupado} onPress={() => { void entrarOSalir(); }} />}
+        <Discreto label="Reportar este espacio" onPress={() => setReporta({ tipo: 'space', id })} />
+      </Pliegue>
+      <CommentSheet
+        postId={comentarios} userId={userId ?? null} visible={!!comentarios} onClose={() => setComentarios(null)}
+        onCountChange={(post, n) => setD((v) => v && { ...v, muro: v.muro.map((p) => (p.id === post ? { ...p, comments_count: Math.max(0, p.comments_count + n) } : p)) })}
+      />
+      <ReportReasonSheet
+        visible={!!reporta} title={reporta?.tipo === 'space' ? '¿Por qué reportas este espacio?' : '¿Por qué reportas esta publicación?'}
+        onPick={(m) => { void reportar(m); }} onClose={() => setReporta(null)}
+      />
+    </Pantalla>
   );
 }
 
 const s = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, marginBottom: spacing.xs },
-  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { ...typography.title, color: palette.ivory, flex: 1 },
-  overflowBtn: { padding: spacing.xs, minWidth: 36, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-
-  identity: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg, marginBottom: spacing.md },
-  identityEmoji: { fontSize: 40 },
-  identityDesc: { ...typography.body, color: palette.ash, textAlign: 'center', fontSize: 13, lineHeight: 19 },
-  identityMeta: { ...typography.label, color: palette.goldText, letterSpacing: 1 },
-  joinBtn: { backgroundColor: palette.gold, borderRadius: radii.sm, paddingHorizontal: spacing.xl, minHeight: 44, justifyContent: 'center', marginTop: spacing.xs },
-  joinBtnText: { ...typography.label, color: palette.ink, letterSpacing: 1 },
-  leaveBtn: { borderWidth: 1, borderColor: palette.line, borderRadius: radii.sm, paddingHorizontal: spacing.xl, minHeight: 44, justifyContent: 'center', marginTop: spacing.xs },
-  leaveBtnText: { ...typography.label, color: palette.ash, letterSpacing: 1 },
-
-  section: { paddingHorizontal: spacing.lg, gap: spacing.sm, marginBottom: spacing.md },
-
-  composer: { paddingHorizontal: spacing.lg, gap: spacing.sm, marginBottom: spacing.md },
-  composerInput: { backgroundColor: palette.graphite, borderColor: palette.line, borderWidth: 1, borderRadius: radii.md, padding: spacing.md, fontFamily: Fonts.sans, fontSize: 14, color: palette.ivory, minHeight: 60, textAlignVertical: 'top' },
-  postError: { ...typography.caption, color: palette.danger, fontSize: 12 },
-  postBtn: { alignSelf: 'flex-end', backgroundColor: palette.gold, borderRadius: radii.sm, paddingHorizontal: spacing.lg, minHeight: 44, justifyContent: 'center' },
-  postBtnText: { ...typography.label, color: palette.ink, letterSpacing: 1 },
-  joinHint: { ...typography.caption, color: palette.smoke, paddingHorizontal: spacing.lg, marginBottom: spacing.md, fontSize: 12, fontStyle: 'italic' },
-
-  postCard: { backgroundColor: palette.graphite, borderColor: palette.line, borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: spacing.sm },
-  postHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  postAuthor: { fontFamily: Fonts.sans, fontWeight: '700', fontSize: 13, color: palette.ivory },
-  postTime: { ...typography.mono, color: palette.smoke },
-  postContent: { ...typography.body, color: palette.ivory, fontSize: 13.5, lineHeight: 20 },
-  postFooter: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  commentBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: spacing.sm, borderWidth: 1, borderColor: palette.line, borderRadius: radii.pill },
-  commentCount: { ...typography.mono, color: palette.smoke },
-
-  notice: { ...typography.caption, color: palette.goldText, textAlign: 'center', paddingHorizontal: spacing.lg, marginTop: spacing.sm, fontSize: 12 },
-
-  sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: palette.blackDeep, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, padding: spacing.lg, paddingBottom: spacing.xxxl, gap: 4 },
-  sheetTitle: { ...typography.section, color: palette.ivory, marginBottom: spacing.sm, fontSize: 12 },
-  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, minHeight: 48 },
-  sheetText: { ...typography.body, color: palette.ivory, fontSize: 14 },
+  post: { borderTopWidth: 1, borderTopColor: palette.line, paddingVertical: 20, gap: 12 },
+  cabeza: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  autor: { flex: 1, fontFamily: Fonts.sans, fontWeight: '700', fontSize: 16, color: palette.ivory },
+  hora: { fontFamily: Fonts.sans, fontSize: 15, color: palette.ash },
+  texto: { fontFamily: Fonts.sans, fontSize: 18, lineHeight: 27, color: palette.ivory, maxWidth: 720 },
+  pie: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  reacciones: { flex: 1 },
+  icono: { minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  mas: { flexDirection: 'row', flexWrap: 'wrap', gap: 24 },
 });

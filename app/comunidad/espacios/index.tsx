@@ -1,139 +1,49 @@
-/**
- * EL CÍRCULO — Descubrir espacios.
- * Lista de círculos activos (más miembros primero) con unirse 1-tap y CTA crear.
- */
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+/** Espacios: los tuyos primero, y los que puedes descubrir. */
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallback, useState } from 'react';
 
-import { ENV } from '@/app/config/env';
-import { CircleDisabled, CircleEmpty, SpaceCard } from '@/components/circle';
-import { GoldDivider, useScreen } from '@/components/polaris';
-import { palette, radii, spacing, typography } from '@/constants/theme';
+import { Aviso, Discreto, Renglon, SinDatos, Titulo, useCarga } from '@/components/circulo-piezas';
+import { BotonOro, Pantalla } from '@/components/pantalla';
 import { useLifeFlow } from '@/hooks/use-lifeflow';
 import { fetchMyMemberships, fetchSpaces, joinSpace } from '@/lib/circle';
 import type { Space } from '@/lib/circleLogic';
 
+const detalle = (x: Space) => [`${x.members_count} ${x.members_count === 1 ? 'miembro' : 'miembros'}`, x.description].filter(Boolean).join('. ');
+const nombre = (x: Space) => (x.emoji ? `${x.emoji}  ${x.name}` : x.name);
+
 export default function EspaciosScreen() {
-  const sc = useScreen();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { userId } = useLifeFlow();
+  const [entrando, setEntrando] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { d, setD, falla, cargar } = useCarga(useCallback(async () => {
+    const [todos, mias] = await Promise.all([fetchSpaces(), fetchMyMemberships(userId ?? null)]);
+    return { todos, mios: new Set(mias.map((m) => m.space_id)) };
+  }, [userId]));
+  if (!d) return <SinDatos meta="ESPACIOS" falla={falla} otra={cargar} />;
 
-  const [spaces, setSpaces] = useState<Space[]>([]);
-  const [mySpaceIds, setMySpaceIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [joiningId, setJoiningId] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    const [all, mine] = await Promise.all([fetchSpaces(), fetchMyMemberships(userId ?? null)]);
-    setSpaces(all);
-    setMySpaceIds(new Set(mine.map((m) => m.space_id)));
-    setLoading(false);
-    setRefreshing(false);
-  }, [userId]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const handleJoin = async (space: Space) => {
-    if (!userId || joiningId) return;
-    setJoiningId(space.id);
-    const res = await joinSpace(userId, space.id);
-    if (res.success) setMySpaceIds((prev) => new Set([...prev, space.id]));
-    setJoiningId(null);
+  const unirme = async (x: Space) => {
+    if (!userId || entrando) return;
+    setEntrando(x.id); setError(null);
+    const r = await joinSpace(userId, x.id);
+    if (r.success) setD({ ...d, mios: new Set([...d.mios, x.id]) }); else setError(r.error ?? 'No pudimos unirte. Inténtalo de nuevo.');
+    setEntrando(null);
   };
-
-  if (!ENV.socialSpacesEnabled) {
-    return <View style={[sc.root, { paddingTop: insets.top }]}><CircleDisabled /></View>;
-  }
-
+  const abrir = (x: Space) => () => router.push(`/comunidad/espacios/${x.id}` as never);
+  const mios = d.todos.filter((x) => d.mios.has(x.id));
+  const otros = d.todos.filter((x) => !d.mios.has(x.id));
   return (
-    <ScrollView
-      style={sc.root}
-      contentContainerStyle={{ paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + 100 }}
-      showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={palette.goldText} />}>
-
-      <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Volver" hitSlop={8}>
-          <MaterialIcons name="arrow-back" size={20} color={palette.ash} />
-        </Pressable>
-        <Text style={s.title}>ESPACIOS</Text>
-        <Pressable
-          style={s.createBtn}
-          onPress={() => router.push('/comunidad/espacios/crear' as never)}
-          accessibilityRole="button"
-          accessibilityLabel="Crear un espacio nuevo">
-          <MaterialIcons name="add" size={16} color={palette.ink} />
-          <Text style={s.createBtnText}>CREAR</Text>
-        </Pressable>
-      </View>
-      <Text style={s.intro}>Círculos por tema, creados por la hermandad. Únete o funda el tuyo.</Text>
-
-      <GoldDivider inset label={`${spaces.length} ESPACIOS ACTIVOS`} />
-
-      {loading ? (
-        <ActivityIndicator color={palette.goldText} style={{ marginTop: spacing.xxxl }} />
-      ) : spaces.length === 0 ? (
-        <CircleEmpty
-          icon="workspaces"
-          text={'Aún no existe ningún espacio.\nFunda el primero y convoca a los tuyos.'}
-          ctaLabel="CREAR EL PRIMER ESPACIO"
-          onCta={() => router.push('/comunidad/espacios/crear' as never)}
-        />
-      ) : (
-        <View style={s.list}>
-          {spaces.map((sp) => {
-            const isMember = mySpaceIds.has(sp.id);
-            return (
-              <View key={sp.id} style={s.rowWrap}>
-                <View style={{ flex: 1 }}>
-                  <SpaceCard
-                    space={sp}
-                    isMember={isMember}
-                    onPress={() => router.push(`/comunidad/espacios/${sp.id}` as never)}
-                  />
-                </View>
-                {!isMember && (
-                  <Pressable
-                    style={[s.joinBtn, joiningId === sp.id && { opacity: 0.5 }]}
-                    disabled={joiningId === sp.id}
-                    onPress={() => handleJoin(sp)}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: joiningId === sp.id }}
-                    accessibilityLabel={`Unirme al espacio ${sp.name}`}>
-                    <Text style={s.joinBtnText}>UNIRME</Text>
-                  </Pressable>
-                )}
-              </View>
-            );
-          })}
-        </View>
-      )}
-    </ScrollView>
+    <Pantalla
+      meta="ESPACIOS" title="Un tema en común." sub={d.todos.length ? 'Entra a uno o crea el tuyo.' : 'Todavía no hay ninguno. Crea el primero.'}
+      hero={<BotonOro label="CREAR UN ESPACIO" onPress={() => router.push('/comunidad/espacios/crear' as never)} />} onRefresh={cargar}>
+      {error && <Aviso error>{error}</Aviso>}
+      {mios.length > 0 && <Titulo>Los tuyos</Titulo>}
+      {mios.map((x) => <Renglon key={x.id} titulo={nombre(x)} detalle={detalle(x)} onPress={abrir(x)} />)}
+      {otros.length > 0 && <Titulo>Para descubrir</Titulo>}
+      {otros.map((x) => (
+        <Renglon key={x.id} titulo={nombre(x)} detalle={detalle(x)} onPress={abrir(x)}
+          accion={<Discreto label={entrando === x.id ? 'Entrando…' : 'Unirme'} accessibilityLabel={`Unirme a ${x.name}`} disabled={!!entrando} onPress={() => { void unirme(x); }} />} />
+      ))}
+    </Pantalla>
   );
 }
-
-const s = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, marginBottom: spacing.xs },
-  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { ...typography.title, color: palette.ivory, flex: 1 },
-  createBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: palette.gold, borderRadius: radii.sm, paddingHorizontal: spacing.md, paddingVertical: 8, minHeight: 44 },
-  createBtnText: { ...typography.label, color: palette.ink, letterSpacing: 1 },
-  intro: { ...typography.caption, color: palette.smoke, paddingHorizontal: spacing.lg, marginBottom: spacing.md, fontSize: 12 },
-  list: { paddingHorizontal: spacing.lg, gap: spacing.sm },
-  rowWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  joinBtn: { borderWidth: 1, borderColor: palette.gold, borderRadius: radii.sm, paddingHorizontal: spacing.md, minHeight: 44, justifyContent: 'center' },
-  joinBtnText: { ...typography.label, color: palette.goldText, letterSpacing: 1 },
-});

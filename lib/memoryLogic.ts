@@ -322,41 +322,31 @@ export function sinNombres(nombres: string[]): (t: string) => string {
   return (t) => (words.length ? t.replace(new RegExp(`(?<![\\p{L}])(${words.join('|')})(?![\\p{L}])`, 'giu'), 'el cliente') : t);
 }
 
-/**
- * Prompt del brief de la clase del lunes. Los resúmenes viajan SIN el nombre del
- * cliente (se tachan las palabras de 4+ letras de cada nombre) y la instrucción
- * pide patrones, no casos.
- * ponytail: tacha por palabra del nombre; empresas/ciudades quedan a cargo de la
- * instrucción al modelo. Lista de términos por cliente si llega a filtrarse algo.
- */
-export function buildClassBriefPrompt(
-  summaries: { summary?: string | null; key_topics?: string[] | null; emotional_tone?: string | null }[],
-  clientNames: string[],
-  trend: { topic: string; count: number; prev: number }[],
-): string {
-  const scrub = sinNombres(clientNames);
-  const lines = summaries.slice(0, 40).map((s, i) =>
-    `${i + 1}. [${(s.key_topics ?? []).slice(0, 3).join(', ')}] ${scrub(s.summary ?? '').slice(0, 600)}` +
-    (s.emotional_tone ? ` (tono: ${scrub(s.emotional_tone)})` : ''));
+/** Los temas que puede ver la clase: los que comparten tres personas o más, contando personas y no sesiones. */
+export function temasDeLaClase(sesiones: { user_id: string; key_topics?: string[] | null }[]): { topic: SessionTopic; personas: number }[] {
+  return SESSION_TOPICS
+    .map((topic) => ({ topic, personas: new Set(sesiones.filter((r) => r.key_topics?.includes(topic)).map((r) => r.user_id)).size }))
+    .filter((t) => t.personas >= BRIEF_MIN_CLIENTS)
+    .sort((a, b) => b.personas - a.personas);
+}
+
+/** Prompt de la clase del lunes. Recibe SOLO conteos: ningún resumen, nombre ni caso sale de aquí. */
+export function buildClassBriefPrompt(temas: { topic: string; personas: number }[]): string {
   return [
     'Prepara el BRIEF de la clase grupal de mentalidad del lunes para el mentor que la dicta.',
-    'Base: los resúmenes de las sesiones individuales del periodo (abajo). Reglas inviolables:',
-    '- Habla de PATRONES que aparecen en varios clientes. Nunca cuentes el caso de una persona.',
-    '- Cero nombres, empresas, ciudades, cifras, oficios o detalles que permitan reconocer a alguien.',
-    '- Los ejemplos son compuestos e inventados a partir del patrón, y lo dices así.',
+    'Base: cuántas personas trajeron cada tema a su mentoría (abajo). No hay más datos. Reglas inviolables:',
+    '- Habla de PATRONES que aparecen en varias personas. Nunca cuentes el caso de una persona.',
+    '- Los ejemplos son inventados a partir del tema, y lo dices así.',
     '- Español, concreto, sin relleno. Sin saludo ni despedida. Texto plano: sin asteriscos ni markdown.',
     'Formato exacto:',
     'TEMA DE LA SEMANA: (una frase)',
     'POR QUÉ ESTE TEMA: (2 frases con los conteos)',
     'TRES IDEAS PARA ENSEÑAR: (lista)',
-    'DOS EJEMPLOS COMPUESTOS: (lista)',
+    'DOS EJEMPLOS INVENTADOS: (lista)',
     'PREGUNTA PARA ABRIR LA CLASE: (una)',
     'EJERCICIO PARA LA SEMANA: (uno, accionable)',
     '',
-    `CONTEO DE TEMAS: ${trend.map((t) => `${t.topic} ${t.count} (antes ${t.prev})`).join('; ') || 'sin temas fijos'}`,
-    '',
-    'RESÚMENES:',
-    ...lines,
+    `PERSONAS POR TEMA: ${temas.map((t) => `${t.topic} ${t.personas}`).join('; ')}`,
   ].join('\n');
 }
 

@@ -6,6 +6,7 @@
 import {
   assembleMentorMemory,
   buildClassBriefPrompt,
+  temasDeLaClase,
   clientSafeProfile,
   countSessionTopics,
   heroOriginSummary,
@@ -282,15 +283,13 @@ describe('radar de la semana', () => {
     )).toEqual([{ topic: 'Dinero', count: 2, prev: 1 }, { topic: 'Duelo y pérdidas', count: 1, prev: 0 }]);
   });
 
-  it('el brief nunca lleva el nombre del cliente', () => {
-    const p = buildClassBriefPrompt(
-      [{ summary: 'Hans habló con Pérez de su socio. hansel no se toca.', key_topics: ['Dinero'], emotional_tone: 'Hans ansioso' }],
-      ['Hans Wagner', 'Sebastian Perez'],
-      [{ topic: 'Dinero', count: 1, prev: 0 }],
-    );
-    expect(p).not.toMatch(/Hans(?!el)|Pérez|Wagner/);
-    expect(p).toContain('el cliente habló con el cliente');
-    expect(p).toContain('hansel');
+  it('la clase solo recibe temas de tres personas o más, y cuenta personas, no sesiones', () => {
+    const r = (user_id: string, ...key_topics: string[]) => ({ user_id, key_topics, summary: 'Hans habló de su socio' });
+    const temas = temasDeLaClase([r('a', 'Dinero', 'Familia y pareja'), r('a', 'Familia y pareja'), r('a', 'Familia y pareja'), r('b', 'Dinero'), r('c', 'Dinero')]);
+    expect(temas).toEqual([{ topic: 'Dinero', personas: 3 }]);
+    const p = buildClassBriefPrompt(temas);
+    expect(p).toContain('PERSONAS POR TEMA: Dinero 3');
+    expect(p).not.toMatch(/Hans|socio|Familia/);
   });
 });
 

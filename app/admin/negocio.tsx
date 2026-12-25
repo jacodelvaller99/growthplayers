@@ -56,6 +56,8 @@ export default function NegocioScreen() {
       <Lista items={[
         { titulo: 'Uso', detalle: 'Quién entra y quién no', onPress: ir('/admin/traccion') },
         { titulo: 'Tablero de ventas', detalle: 'Llamadas, dinero, cobros y contratos', onPress: ir('/admin/tablero') },
+        { titulo: 'Niveles', detalle: 'Quién tiene cuál y a quién le falta', onPress: ir('/admin/niveles') },
+        { titulo: 'Puertas', detalle: 'Quién puede abrir cada espacio', onPress: ir('/admin/puertas') },
         { titulo: 'Closers', detalle: 'Quién vende y quién tiene acceso', onPress: ir('/admin/closers') },
         { titulo: 'Ventas', detalle: 'Qué frena a la gente en las llamadas', onPress: ir('/admin/ventas') },
         { titulo: 'Dinero', detalle: 'Membresías y accesos', onPress: ir('/admin/membresias') },

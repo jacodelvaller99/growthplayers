@@ -17,6 +17,7 @@ type Item = Destino & { quien: Quien; /** Sale en la lista sin haber escrito nad
 const ITEMS: Item[] = [
   { titulo: 'Agregar un cliente', claves: 'nuevo cuenta crear alta', ruta: '/admin/agregar', quien: 'completo', aLaVista: true },
   { titulo: 'El equipo', claves: 'mentor asignar quién atiende rol', ruta: '/admin/equipo', quien: 'completo', aLaVista: true },
+  { titulo: 'Permisos del equipo', claves: 'rol administrador superadmin mentor closer acceso panel quién puede abrir', ruta: '/admin/permisos', quien: 'completo', aLaVista: true },
   { titulo: 'Invitaciones', claves: 'código enlace invitar', ruta: '/admin/codigos', quien: 'completo', aLaVista: true },
   { titulo: 'Cursos', claves: 'lecciones módulos contenido', ruta: '/admin/cursos', quien: 'completo', aLaVista: true },
   { titulo: 'Textos y videos', claves: 'contenido app', ruta: '/admin/contenido', quien: 'completo', aLaVista: true },
@@ -33,6 +34,9 @@ const ITEMS: Item[] = [
   { titulo: 'Un anuncio', claves: 'ads publicidad', ruta: '/admin/fabrica?u=anuncio', quien: 'todos' },
   { titulo: 'La semana', claves: 'temas brief clase resumen', ruta: '/admin/semana', quien: 'completo' },
   { titulo: 'Grabaciones', claves: 'plaud sesiones por revisar audio', ruta: '/admin/plaud', quien: 'completo' },
+  { titulo: 'Niveles', claves: 'programa método core premium mastery membresía compró dar subir plan', ruta: '/admin/niveles', quien: 'completo' },
+  { titulo: 'Puertas', claves: 'espacio abrir cerrar candado avalon comunidad solicitudes entrada acceso', ruta: '/admin/puertas', quien: 'completo' },
+  { titulo: 'El ciclo de un cliente', claves: 'venta contrato cuenta nivel mentor renovar proceso pasos', ruta: '/admin/niveles?v=ciclo', quien: 'completo' },
   { titulo: 'Accesos por vencer', claves: 'dinero membresía pago renovar', ruta: '/admin/accesos', quien: 'completo' },
   { titulo: 'Membresías', claves: 'dinero pago plan acceso', ruta: '/admin/membresias', quien: 'completo' },
   { titulo: 'Uso de la app', claves: 'tracción activos quién entra', ruta: '/admin/traccion', quien: 'completo' },
@@ -72,11 +76,13 @@ export default function BuscarScreen() {
     ...clientes.flatMap((c): Destino[] => [
       { titulo: c.nombre, claves: 'cliente', ruta: `/admin/cliente/${c.id}` },
       ...(esAdmin ? [{ titulo: `Contraseña de ${c.nombre}`, claves: 'clave acceso entrar cuenta', ruta: `/admin/cliente/${c.id}?v=cuenta` }] : []),
+      ...(completo ? [{ titulo: `Nivel de ${c.nombre}`, claves: 'programa membresía acceso', ruta: `/admin/cliente/${c.id}?v=nivel` }] : []),
+      ...(completo ? [{ titulo: `Qué puede abrir ${c.nombre}`, claves: 'puertas espacios permiso acceso', ruta: `/admin/cliente/${c.id}?v=puertas` }] : []),
       { titulo: `Mentorías de ${c.nombre}`, claves: 'sesiones notas fichas', ruta: `/admin/cliente/${c.id}?v=mentorias` },
     ]),
     ...permitidos,
     ...DESTINOS_FABRICA,
-  ], [clientes, permitidos, esAdmin]);
+  ], [clientes, permitidos, esAdmin, completo]);
 
   const vacio = !q.trim();
   // En una urgencia, la hoja de riesgo va primero; salvo que se esté escribiendo un nombre («Cris» está en «crisis»).

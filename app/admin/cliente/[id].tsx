@@ -5,6 +5,7 @@
  *   ?v=mentorias     una ficha por semana
  *   ?v=ficha&s=id    la ficha fija de ocho partes (&revisar=1 → se aprueba)
  *   ?v=acuerdos · como · quien · cuenta
+ *   ?v=nivel         lo que compró · ?v=permiso  lo que abre del panel · ?v=puertas  lo que abre de la app
  * Escribir la sesión vive en /admin/mentor/[id]; todo el detalle de siempre
  * sigue en /admin/usuarios/[id].
  */
@@ -14,6 +15,8 @@ import { View } from 'react-native';
 
 import { ENV } from '@/app/config/env';
 import { Boton, Campo, Cargando, Discreto, Lista, Marcar, Nota, Partes, Paso, Pliegue } from '@/components/admin/paso';
+import { hastaCuando, nombreDelNivel, SuNivel, SuPermiso } from '@/components/admin/niveles';
+import { SusPuertas } from '@/components/admin/puertas';
 import { TrackingCalendar } from '@/components/admin/TrackingCalendar';
 import { AdminNotesCard, ConversationTimeline } from '@/components/memory';
 import { useAdminRole, useFullPanel } from '@/hooks/use-admin-role';
@@ -30,6 +33,7 @@ import {
   fetchMentorAssignments, fetchMentorsList, fetchUserCheckIns, fetchUserDetail, fetchUserMentorship,
   type AdminMentorshipSession, type AdminMentorshipTask,
 } from '@/lib/admin/queries';
+import { actualDe } from '@/lib/admin/nivelesLogic';
 import { fetchVentas } from '@/lib/admin/ventas';
 import { ventaDelCliente } from '@/lib/admin/ventasLogic';
 import { armarSesion, soloPreguntas, temasDe } from '@/lib/admin/prepararLogic';
@@ -132,6 +136,10 @@ export default function ClienteScreen() {
     case 'como': return <ComoEsta {...props} />;
     case 'quien': return <QuienEs {...props} />;
     case 'cuenta': return <Cuenta {...props} />;
+    // Al volver, «Su cuenta» se lee de nuevo: la copia guardada ya no sirve.
+    case 'nivel': return <SuNivel id={id} yo={yo} nombre={primerNombre(d)} alCambiar={() => guardados.delete(id)} />;
+    case 'puertas': return <SusPuertas id={id} nombre={primerNombre(d)} />;
+    case 'permiso': return <SuPermiso id={id} yo={yo} nombre={primerNombre(d)} nombreCompleto={d.detalle.name} alCambiar={() => guardados.delete(id)} />;
     default: return <Portada {...props} />;
   }
 }
@@ -566,13 +574,15 @@ function Contrasena({ id, yo, nombre }: { id: string; yo: string; nombre: string
   );
 }
 
-function Cuenta({ id, yo, d, cambiar }: VistaProps) {
+function Cuenta({ id, yo, d, cambiar, ir }: VistaProps) {
   const router = useRouter();
   const esAdmin = useAdminRole() === 'admin';
   const completo = useFullPanel();
+  const [otroCorreo, setOtroCorreo] = useState('');
   const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
   const { name: nombre, email, memberships = [] } = d.detalle;
   const activas = memberships.filter((m) => m.status === 'active');
+  const nivel = actualDe(memberships);
   const libre = activas.some((m) => !m.expires_at);
   const vence = libre ? undefined : [...activas].sort((a, b) => new Date(b.expires_at!).getTime() - new Date(a.expires_at!).getTime())[0];
 
@@ -591,15 +601,15 @@ function Cuenta({ id, yo, d, cambiar }: VistaProps) {
       },
     ]);
   };
-  const enviarEnlace = () => {
-    if (!email) { setAviso({ texto: 'No tiene correo guardado. Ponle una contraseña desde aquí abajo.', error: true }); return; }
-    showAlert('Enviar enlace', `Le llega un correo a ${email} para que ponga su contraseña.`, [
+  const enviarEnlace = (correo: string) => {
+    if (!correo) { setAviso({ texto: 'No tiene correo guardado. Escríbelo abajo, en «Enviar el enlace a otro correo».', error: true }); return; }
+    showAlert('Enviar enlace', `Le llega un correo a ${correo} para que ponga su contraseña.`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Enviar',
         onPress: async () => {
-          const r = await sendPasswordRecovery({ adminId: yo, userId: id, email });
-          setAviso(r.success ? { texto: `Enlace enviado a ${email}.` } : { texto: r.error ?? 'No se envió. Inténtalo de nuevo.', error: true });
+          const r = await sendPasswordRecovery({ adminId: yo, userId: id, email: correo });
+          setAviso(r.success ? { texto: `Enlace enviado a ${correo}. Caduca en 1 hora; que revise el correo no deseado.` } : { texto: r.error ?? 'No se envió. Inténtalo de nuevo.', error: true });
         },
       },
     ]);
@@ -622,22 +632,30 @@ function Cuenta({ id, yo, d, cambiar }: VistaProps) {
       },
     ],
   );
-  const acceso = libre ? 'No vence' : vence ? `${new Date(vence.expires_at!).getTime() < Date.now() ? 'Venció' : 'Vence'} el ${formatDay(vence.expires_at)}. Toca para renovar` : 'No tiene membresía activa';
+  const acceso = vence && `${new Date(vence.expires_at!).getTime() < Date.now() ? 'Venció' : 'Vence'} el ${formatDay(vence.expires_at)}. Toca para renovar`;
   return (
     <Paso titulo="Su cuenta." detalle={esAdmin ? email || null : null}>
       {aviso && <Nota error={aviso.error}>{aviso.texto}</Nota>}
       {esAdmin && (
         <Lista items={[
-          ...(vence ? [{ titulo: 'Acceso', detalle: acceso, onPress: renovar }]
-            : completo ? [{ titulo: 'Acceso', detalle: acceso, onPress: () => router.push(`/admin/usuarios/${id}` as never) }] : []),
-          { titulo: 'Contraseña', detalle: 'Enviarle un enlace para poner una nueva', onPress: enviarEnlace },
+          ...(completo ? [{ titulo: 'Su nivel', detalle: [nombreDelNivel(nivel), nivel && !vence && hastaCuando(nivel)].filter(Boolean).join('. '), onPress: () => ir('?v=nivel') }] : []),
+          ...(vence ? [{ titulo: 'Acceso', detalle: acceso, onPress: renovar }] : []),
+          { titulo: 'Contraseña', detalle: 'Enviarle un enlace para poner una nueva', onPress: () => enviarEnlace(email) },
           ...(completo ? [{ titulo: 'Quién lo atiende', detalle: d.mentor ?? 'Sin mentor', onPress: () => router.push(`/admin/equipo?c=${id}` as never) }] : []),
         ]} />
+      )}
+      {esAdmin && (
+        <Pliegue titulo="Enviar el enlace a otro correo">
+          <Campo label="Correo con el que entra" value={otroCorreo} onChangeText={setOtroCorreo} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
+          <Discreto label="Enviar el enlace" disabled={!otroCorreo.includes('@')} onPress={() => enviarEnlace(otroCorreo.trim())} />
+        </Pliegue>
       )}
       {esAdmin && <Pliegue titulo="Ponerle una contraseña yo mismo"><Contrasena id={id} yo={yo} nombre={primerNombre(d)} /></Pliegue>}
       <Pliegue titulo="Más opciones">
         {completo && (
           <Lista items={[
+            { titulo: 'Qué puede abrir', detalle: 'Cada espacio de la app, abierto o cerrado, y sus cambios', onPress: () => ir('?v=puertas') },
+            { titulo: 'Su permiso', detalle: 'Qué puede abrir del panel del equipo', onPress: () => ir('?v=permiso') },
             { titulo: 'Todo el detalle', detalle: 'Cursos, rol, historial y lo que hace en la app', onPress: () => router.push(`/admin/usuarios/${id}` as never) },
           ]} />
         )}

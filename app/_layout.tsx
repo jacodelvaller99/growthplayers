@@ -24,6 +24,7 @@ import { ToastProvider } from '@/context/ToastContext';
 import { AppThemeProvider } from '@/hooks/use-app-theme';
 import { AppModeProvider } from '@/hooks/use-app-mode';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { GuardaPuertas } from '@/components/GuardaPuertas';
 import { RegistroPracticas } from '@/components/RegistroPracticas';
 import { HeroMoments } from '@/components/hero-moments';
 import { TourButton } from '@/components/tour/TourButton';
@@ -123,6 +124,7 @@ function MainStack() {
         <Stack.Screen name="perfil/ajustes" options={{ headerShown: false }} />
         <Stack.Screen name="ritual" options={{ headerShown: false }} />
         <Stack.Screen name="mentoria/index" options={{ headerShown: false }} />
+        <Stack.Screen name="avalon/index" options={{ headerShown: false }} />
         <Stack.Screen name="navegar/index" options={{ headerShown: false }} />
         <Stack.Screen name="paywall" options={{ headerShown: false, presentation: 'modal', animation: 'slide_from_bottom', gestureEnabled: true }} />
         <Stack.Screen name="module/[id]" options={{ headerShown: false }} />
@@ -225,6 +227,7 @@ function AppShell() {
       {conBarra && <BarraSuperior />}
       <View style={{ flex: 1 }}>
         <MainStack />
+        <GuardaPuertas />
       </View>
       <StatusBar style="light" />
     </View>

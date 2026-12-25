@@ -55,7 +55,13 @@ describe('CirculoHubScreen — render smoke (flag ON)', () => {
     // Contenido que solo existe post-carga:
     await waitFor(() => expect(screen.getByText('Caminata de fundadores')).toBeTruthy());
     expect(screen.getByText('Fuerza 5AM')).toBeTruthy();
-    // Badge de 1 solicitud pendiente:
-    expect(screen.getByText('1')).toBeTruthy();
+    expect(screen.getByText('1 solicitud por responder')).toBeTruthy();
+  });
+
+  it('sin conexión lo dice: no aparenta que no hay nada', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('@/lib/circle').fetchEvents.mockRejectedValueOnce(new Error('red'));
+    render(<CirculoHubScreen />);
+    expect(await screen.findByText('No pudimos abrirlo.')).toBeTruthy();
   });
 });

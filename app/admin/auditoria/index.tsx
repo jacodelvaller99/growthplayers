@@ -22,6 +22,7 @@ import { GoldDivider, PremiumCard, useScreen } from '@/components/polaris';
 import { Fonts, palette, spacing, typography } from '@/constants/theme';
 import { fetchAuditLog } from '@/lib/admin/queries';
 import type { AuditLogEntry } from '@/lib/admin/types';
+import { leerCambio, type Cambio } from '@/lib/puertasLogic';
 
 function timeAgo(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -54,7 +55,7 @@ function AuditRow({ entry }: { entry: AuditLogEntry }) {
   const [expanded, setExpanded] = useState(false);
   const icon = ACTION_ICONS[entry.action] ?? '⚡';
   const hasMetadata = entry.metadata && Object.keys(entry.metadata).length > 0;
-  const actionLabel = entry.action.replace(/_/g, ' ');
+  const actionLabel = leerCambio(entry as Cambio) ?? entry.action.replace(/_/g, ' ');
 
   return (
     <Pressable

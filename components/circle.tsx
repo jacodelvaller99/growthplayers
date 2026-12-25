@@ -26,94 +26,18 @@ import { Avatar } from '@/components/Avatar';
 import { containsBannedContent, REPORT_REASONS } from '@/data/moderation';
 import { addComment, deleteComment, fetchBlockedIds, fetchComments, reportTarget } from '@/lib/circle';
 import {
-  eventCapacityState,
-  formatEventDate,
   POST_REACTION_EMOJIS,
-  type CircleEvent,
   type PostComment,
   type ReactionGroup,
-  type RsvpStatus,
-  type Space,
 } from '@/lib/circleLogic';
 import { Fonts, palette, radii, spacing, typography } from '@/constants/theme';
 import { useGestureSheet } from '@/hooks/use-gesture-sheet';
+import { logSilentError } from '@/lib/observability';
 
 // Dismiss relativo a la altura de pantalla, no al contenido real del sheet
 // (que varía con el número de comentarios) — mismo criterio que usan los
 // bottom sheets nativos: "fuera de la vista" no necesita ser pixel-exacto.
 const SHEET_DISMISS_DISTANCE = Dimensions.get('window').height;
-
-// ─── SpaceCard ────────────────────────────────────────────────────────────────
-
-export function SpaceCard({ space, isMember, onPress }: {
-  space: Space;
-  isMember: boolean;
-  onPress?: () => void;
-}) {
-  return (
-    <Pressable
-      style={({ pressed }) => [s.spaceCard, pressed && { opacity: 0.75 }]}
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Espacio ${space.name}, ${space.members_count} miembros${isMember ? ', eres miembro' : ''}`}>
-      <Text style={s.spaceEmoji}>{space.emoji ?? '◆'}</Text>
-      <View style={{ flex: 1 }}>
-        <Text style={s.spaceName} numberOfLines={1}>{space.name}</Text>
-        {!!space.description && <Text style={s.spaceDesc} numberOfLines={2}>{space.description}</Text>}
-        <Text style={s.spaceMeta}>
-          {space.members_count} {space.members_count === 1 ? 'miembro' : 'miembros'}
-          {isMember ? ' · TU ESPACIO' : ''}
-        </Text>
-      </View>
-      {onPress && <MaterialIcons name="chevron-right" size={20} color={palette.smoke} />}
-    </Pressable>
-  );
-}
-
-// ─── EventCard ────────────────────────────────────────────────────────────────
-
-const RSVP_LABEL: Record<RsvpStatus, string> = { going: 'ASISTIRÉ', maybe: 'TAL VEZ', declined: 'NO VOY' };
-
-export function EventCard({ event, myRsvp, onPress }: {
-  event: CircleEvent;
-  myRsvp?: RsvpStatus | null;
-  onPress?: () => void;
-}) {
-  const cancelled = event.status === 'cancelled';
-  const cap = eventCapacityState(event);
-  const when = formatEventDate(event.starts_at, event.timezone);
-  return (
-    <Pressable
-      style={({ pressed }) => [s.eventCard, pressed && { opacity: 0.75 }, cancelled && { opacity: 0.55 }]}
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Evento ${event.title}, ${when}, ${event.going_count} asistirán${cancelled ? ', cancelado' : ''}${myRsvp ? `, tu respuesta: ${RSVP_LABEL[myRsvp].toLowerCase()}` : ''}`}>
-      <View style={s.eventDateBadge}>
-        <MaterialIcons
-          name={event.location_type === 'virtual' ? 'videocam' : 'place'}
-          size={16}
-          color={palette.goldText}
-        />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={s.eventTitle} numberOfLines={1}>{event.title}</Text>
-        <Text style={s.eventWhen} numberOfLines={1}>{when}</Text>
-        <Text style={s.eventMeta} numberOfLines={1}>
-          {cancelled
-            ? 'CANCELADO'
-            : `${event.going_count} asistirá${event.going_count === 1 ? '' : 'n'}${cap === 'full' ? ' · CUPO LLENO' : event.capacity != null ? ` · cupo ${event.capacity}` : ''}`}
-        </Text>
-      </View>
-      {myRsvp && !cancelled && (
-        <View style={[s.rsvpPill, myRsvp === 'going' && s.rsvpPillGoing]}>
-          <Text style={[s.rsvpPillText, myRsvp === 'going' && { color: palette.ink }]}>{RSVP_LABEL[myRsvp]}</Text>
-        </View>
-      )}
-    </Pressable>
-  );
-}
 
 // ─── Sección vacía (estado honesto con CTA opcional) ─────────────────────────
 
@@ -233,10 +157,18 @@ export function CommentSheet({ postId, userId, visible, onClose, onCountChange }
     if (visible) open();
   }, [visible, open]);
 
+  const [loadFailed, setLoadFailed] = useState(false);
   const load = useCallback(async () => {
     if (!postId) return;
-    const [list, blocked] = await Promise.all([fetchComments(postId), fetchBlockedIds(userId)]);
-    setComments(list.filter((c) => !blocked.has(c.user_id)));
+    try {
+      const [list, blocked] = await Promise.all([fetchComments(postId), fetchBlockedIds(userId)]);
+      setComments(list.filter((c) => !blocked.has(c.user_id)));
+      setLoadFailed(false);
+    } catch (e) {
+      logSilentError('circle.comentarios', e);
+      setComments([]);
+      setLoadFailed(true);
+    }
     setLoading(false);
   }, [postId, userId]);
 
@@ -302,7 +234,7 @@ export function CommentSheet({ postId, userId, visible, onClose, onCountChange }
             {loading ? (
               <ActivityIndicator color={palette.goldText} style={{ padding: spacing.lg }} />
             ) : comments.length === 0 ? (
-              <Text style={s.csEmpty}>Sé el primero en comentar.</Text>
+              <Text style={s.csEmpty}>{loadFailed ? 'No pudimos cargar los comentarios. Cierra y vuelve a abrir.' : 'Todavía no hay comentarios.'}</Text>
             ) : (
               comments.map((c) => (
                 <View key={c.id} style={s.csRow}>
@@ -367,8 +299,6 @@ export function CommentSheet({ postId, userId, visible, onClose, onCountChange }
   );
 }
 
-// ─── Guard de flag (deep-link con El Círculo apagado → estado honesto) ───────
-
 // ─── ReportReasonSheet (App Store 1.2: reportar miembros y mensajes) ──────────
 
 export function ReportReasonSheet({ visible, title, onPick, onClose }: {
@@ -396,48 +326,9 @@ export function ReportReasonSheet({ visible, title, onPick, onClose }: {
   );
 }
 
-export function CircleDisabled() {
-  return (
-    <View style={s.disabledWrap}>
-      <MaterialIcons name="workspaces" size={36} color={palette.goldText} />
-      <Text style={s.disabledTitle}>EL CÍRCULO</Text>
-      <Text style={s.emptyText}>Esta sección aún no está activa para tu cuenta.</Text>
-    </View>
-  );
-}
-
 // ─── Estilos ──────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  spaceCard: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-    backgroundColor: palette.graphite, borderColor: palette.line, borderWidth: 1,
-    borderRadius: radii.md, padding: spacing.md,
-  },
-  spaceEmoji: { fontSize: 22, width: 32, textAlign: 'center' },
-  spaceName: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 14, color: palette.ivory, letterSpacing: 0.3 },
-  spaceDesc: { ...typography.caption, color: palette.ash, fontSize: 11, marginTop: 1 },
-  spaceMeta: { ...typography.label, color: palette.goldText, marginTop: 3, letterSpacing: 0.8 },
-
-  eventCard: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-    backgroundColor: palette.graphite, borderColor: palette.line, borderWidth: 1,
-    borderRadius: radii.md, padding: spacing.md,
-  },
-  eventDateBadge: {
-    width: 36, height: 36, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: palette.goldLight, borderWidth: 1, borderColor: palette.lineGold,
-  },
-  eventTitle: { fontFamily: Fonts.display, fontWeight: '700', fontSize: 14, color: palette.ivory, letterSpacing: 0.3 },
-  eventWhen: { ...typography.mono, color: palette.goldText, fontSize: 11, marginTop: 2 },
-  eventMeta: { ...typography.caption, color: palette.smoke, fontSize: 11, marginTop: 2 },
-  rsvpPill: {
-    paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radii.pill,
-    borderWidth: 1, borderColor: palette.line,
-  },
-  rsvpPillGoing: { backgroundColor: palette.gold, borderColor: palette.gold },
-  rsvpPillText: { ...typography.label, color: palette.ash, letterSpacing: 0.8 },
-
   rxWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
   rxChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: palette.line, borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: 5, minHeight: 44 },
   rxChipMine: { borderColor: palette.gold, backgroundColor: palette.goldLight },
@@ -468,9 +359,6 @@ const s = StyleSheet.create({
   csComposer: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm, alignItems: 'center' },
   csInput: { flex: 1, backgroundColor: palette.graphite, borderColor: palette.line, borderWidth: 1, borderRadius: radii.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontFamily: Fonts.sans, fontSize: 14, color: palette.ivory, minHeight: 44 },
   csSend: { width: 44, height: 44, borderRadius: 22, backgroundColor: palette.gold, alignItems: 'center', justifyContent: 'center' },
-
-  disabledWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, paddingHorizontal: spacing.xl },
-  disabledTitle: { ...typography.title, color: palette.ivory, fontSize: 18, letterSpacing: 2 },
 
   empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.lg },
   emptyText: { ...typography.caption, color: palette.smoke, fontSize: 12, textAlign: 'center', lineHeight: 18 },

@@ -8,7 +8,7 @@
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useSegments } from 'expo-router';
 
@@ -36,6 +36,8 @@ type PantallaProps = {
   onBack?: (() => void) | false;
   /** Cifra gigante en vez de titular (canvas: «19 días seguidos»). `title` queda como nombre accesible. */
   cifra?: { n: string; label: string };
+  /** Tirar hacia abajo vuelve a leer. */
+  onRefresh?: () => void;
 };
 
 // Los tests de pantalla mockean expo-router a medias: si falta un hook, no hay flecha.
@@ -50,7 +52,7 @@ const EnColumna = createContext(false);
 /** Alto del botón flotante de Norman (48) + su margen (16) + aire (32). */
 const FAB_CLEARANCE = 96;
 
-export function Pantalla({ meta, metaRight, title, sub, hero, viva, children, footer, onBack, cifra }: PantallaProps) {
+export function Pantalla({ meta, metaRight, title, sub, hero, viva, children, footer, onBack, cifra, onRefresh }: PantallaProps) {
   const insets = useSafeAreaInsets();
   const { isDesktop } = useBreakpoint();
   const router = useRouterSeguro();
@@ -96,6 +98,9 @@ export function Pantalla({ meta, metaRight, title, sub, hero, viva, children, fo
           ? s.contentDesk
           : { paddingTop: insets.top + 24, paddingBottom: insets.bottom + FAB_CLEARANCE },
       ]}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      refreshControl={onRefresh ? <RefreshControl refreshing={false} onRefresh={onRefresh} tintColor={palette.goldText} /> : undefined}
       showsVerticalScrollIndicator={false}>
       <Aparece style={s.inner}>
         {!!back && (

@@ -8,7 +8,7 @@
  * degradables (el dossier real degrada a vacío por diseño). El test monta el
  * dossier COMPLETO post-carga (sale del spinner) sin throw.
  */
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 // ── Barrels de componentes: cualquier export = dummy que renderiza children ──
@@ -47,8 +47,10 @@ jest.mock('@/components/polaris', () => {
 });
 
 // ── Router / contexto ─────────────────────────────────────────────────────────
+const mockPush = jest.fn();
+const mockAlerta = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ back: jest.fn(), push: mockPush }),
   useLocalSearchParams: () => ({ id: 'u1' }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -89,6 +91,9 @@ jest.mock('@/lib/mentorExecution', () => ({
 jest.mock('@/lib/biometric', () => ({
   fetchBiometricSnapshot: jest.fn().mockResolvedValue({ insight: null, series: [], connection: null, connections: [] }),
 }));
+jest.mock('@/components/admin/UsoDeLaApp', () => ({ UsoDeLaApp: () => null }));
+jest.mock('@/components/admin/TrackingCalendar', () => ({ TrackingCalendar: () => null }));
+jest.mock('@/lib/confirm', () => ({ showAlert: (...a: unknown[]) => mockAlerta(...a) }));
 jest.mock('@/lib/coachIntelligence', () => ({
   fetchCoachIntelligence: jest.fn().mockResolvedValue({ ci: null }),
 }));
@@ -125,5 +130,47 @@ describe('Dossier admin usuarios/[id] — render smoke', () => {
     render(<DossierScreen />);
     // 'Ana' (nombre del detalle) solo aparece cuando salió del spinner y pintó el dossier.
     await waitFor(() => expect(screen.getAllByText(/Ana/).length).toBeGreaterThan(0), { timeout: 5000 });
+  });
+
+  /** Abre todo lo plegado, también lo que está dentro de otro pliegue. */
+  const abrirTodo = () => {
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      const cerrados = screen.getAllByRole('button').filter((b) => b.props.accessibilityState?.expanded === false);
+      cerrados.forEach((b) => fireEvent.press(b));
+    }
+  };
+
+  it('no perdió ninguna función al plegarse', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const q = require('@/lib/admin/queries');
+    q.fetchUserDetail.mockResolvedValueOnce({
+      id: 'u1', email: 'ana@x.com', name: 'Ana', role: 'Aprendiz', created_at: '2026-06-01', biometric_provider: 'oura', biometric_hrv_ms: 41,
+      memberships: [{ id: 'm1', product: 'premium', status: 'active', activated_at: '2026-06-01', expires_at: null, price_paid: 900, currency: 'USD' }],
+      course_access: [{ id: 'c1', course_id: 'guerrero_mentalidad', expires_at: null }],
+    });
+    q.fetchUserMentorship.mockResolvedValueOnce({ sessions: [{ id: 's1', week: 2, notes: 'Habló de su equipo', action_plan: ['Llamar a su socio'], session_date: '2026-06-10', created_at: '2026-06-10' }], tasks: [{ id: 't1', title: 'Escribir la oferta', completed: false, week: 2 }] });
+    q.fetchMentorConversations.mockResolvedValueOnce([{ id: 'x', role: 'user', content: '¿Cómo delego?', created_at: '2026-06-11T10:00:00Z' }]);
+    render(<DossierScreen />);
+    await screen.findByText('TOMAR NOTAS');
+    abrirTodo();
+    ['Habló de su equipo', 'Llamar a su socio', 'Escribir la oferta', 'guerrero mentalidad', '41 ms', 'Agregarla a su plan', 'Que Norman arme el plan',
+      'Borrar esta sesión', 'Enviar el mensaje', 'Calcular de nuevo', 'Generar la de esta semana', 'Su nivel', 'Su permiso', 'Contraseña y acceso',
+      'Cambiar su nombre o etiqueta', 'Desactivar premium', 'Activar o cambiar una membresía',
+    ].forEach((t) => expect(screen.getAllByText(t).length).toBeGreaterThan(0));
+    expect(screen.getAllByText('¿Cómo delego?')).toHaveLength(2);
+    expect(screen.getByText(/Pagó 900 USD/)).toBeTruthy();
+    fireEvent.press(screen.getByText('Borrar esta sesión'));
+    expect(mockAlerta).toHaveBeenCalledWith('Borrar sesión', expect.any(String), expect.any(Array));
+    fireEvent.press(screen.getByText('Su nivel'));
+    expect(mockPush).toHaveBeenCalledWith('/admin/cliente/u1?v=nivel');
+  });
+
+  it('si no carga lo dice y deja reintentar', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('@/lib/admin/queries').fetchUserDetail.mockResolvedValueOnce(null);
+    render(<DossierScreen />);
+    const boton = await screen.findByText('INTENTAR DE NUEVO');
+  await act(async () => { fireEvent.press(boton); });
+    expect(await screen.findByText('Ana.')).toBeTruthy();
   });
 });

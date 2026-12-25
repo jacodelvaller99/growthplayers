@@ -64,6 +64,7 @@ export interface UserMembership {
   currency?: string;
   notes?: string | null;
   created_by?: string | null;
+  program_id?: string | null;
   // Joined
   user_name?: string;
   user_email?: string;

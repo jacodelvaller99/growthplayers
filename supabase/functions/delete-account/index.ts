@@ -107,6 +107,11 @@ Deno.serve(async (req: Request) => {
     // schema (un FK sin CASCADE), igual no queda PII. allSettled tolera no-ops.
     await Promise.allSettled([
       adminSupabase.from('sales_closers').delete().eq('user_id', userId),
+      // Puertas y Avalon
+      adminSupabase.from('access_door_people').delete().eq('user_id', userId),
+      adminSupabase.from('access_door_requests').delete().eq('user_id', userId),
+      adminSupabase.from('avalon_miembros').delete().eq('user_id', userId),
+      adminSupabase.from('avalon_victorias').delete().eq('user_id', userId),
       // Core loop + lecciones
       adminSupabase.from('mentor_messages').delete().eq('user_id', userId),
       adminSupabase.from('mentor_conversations').delete().eq('user_id', userId),
