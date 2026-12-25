@@ -19,7 +19,7 @@ import type { AccessCodeType, CourseId, MembershipProduct } from './types';
 const supa: any = supabase;
 
 // ─── Audit helper ─────────────────────────────────────────────────────────────
-async function auditLog(
+export async function auditLog(
   adminId: string,
   action: string,
   targetType: string,
@@ -136,7 +136,8 @@ export async function activateMembership(params: {
     if (membershipError) throw new Error(membershipError.message);
 
     // 3. Sync tier to profiles tables
-    await syncTier(userId, product, expiresAt);
+    const tier = await syncTier(userId, product, expiresAt);
+    if (!tier.ok) throw new Error('La membresía se anotó, pero el acceso no se abrió. Inténtalo de nuevo.');
 
     // 4. Audit
     await auditLog(adminId, 'activate_membership', 'user', userId, {
