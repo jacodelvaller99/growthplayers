@@ -7,7 +7,7 @@ import {
   enCamino, esEnlace, leerPieza, mensajesParaPieza, resumenTomas, temasSinPieza, type Pieza,
 } from '@/lib/admin/contenidoLogic';
 import { decisionesDeHoy } from '@/lib/admin/flujoLogic';
-import { temasHablados } from '@/lib/memoryLogic';
+import { conteoHablado, temasHablados } from '@/lib/memoryLogic';
 
 const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
@@ -68,6 +68,28 @@ describe('los tres temas', () => {
   it('sin sesiones siempre hay tres, y el duelo nunca es relleno', () => {
     const t = temasHablados([s('a', ['Dinero'])], internas, ahora);
     for (const l of Object.values(t)) { expect(l).toHaveLength(3); expect(l.every((x) => x.de === 'base' && x.topic !== 'Duelo y pérdidas')).toBe(true); }
+  });
+});
+
+describe('cuánto se habló', () => {
+  it('la grabación y la ficha del mismo día son una sola mentoría, también de noche', () => {
+    const noche = { user_id: 'a', key_topics: ['Dinero'], commitments: ['x', 'y'], created_at: '2026-12-22T01:00:00Z' };
+    const ficha = { user_id: 'a', key_topics: ['Familia y pareja'], commitments: ['x'], unresolved_questions: ['q'], created_at: '2026-12-21' };
+    const c = conteoHablado([noche, ficha, s('b', ['Dinero'])], 'semana', ahora);
+    expect(c).toMatchObject({ mentorias: 2, personas: 2, acuerdos: 2, preguntas: 1, antes: 0, sinTema: 0 });
+    expect(c.temas).toHaveLength(12);
+    expect(c.temas[0]).toEqual({ topic: 'Dinero', mentorias: 2, personas: 2, antes: 0 });
+  });
+  it('compara con el periodo anterior; el año no tiene con qué', () => {
+    const l = [s('a', ['Dinero']), s('a', ['libre'], 4), s('a', ['Dinero'], 9), s('b', ['Dinero'], 10), s('c', ['Dinero'], 15)];
+    const semana = conteoHablado(l, 'semana', ahora);
+    expect(semana).toMatchObject({ mentorias: 2, personas: 1, antes: 2, sinTema: 1 });
+    expect(semana.temas[0]).toMatchObject({ mentorias: 1, antes: 2 });
+    expect(conteoHablado(l, 'anio', ahora)).toMatchObject({ mentorias: 5, personas: 3, antes: null });
+  });
+  it('sin cuenta, dos grabaciones con la misma etiqueta no se funden', () => {
+    const x = (h: string) => ({ user_id: 'plaud:sin nombre', key_topics: [], created_at: `2026-12-22T${h}:00:00Z` });
+    expect(conteoHablado([x('15'), x('18')], 'semana', ahora).mentorias).toBe(2);
   });
 });
 
@@ -132,6 +154,31 @@ describe('pantallas', () => {
     expect(screen.queryByText('Familia y pareja')).toBeNull();
     fireEvent.press(screen.getByText('Dinero'));
     expect(mockPush).toHaveBeenCalledWith(`/admin/fabrica?u=tema&i=${SESSION_TOPICS.indexOf('Dinero')}`);
+  });
+  it('todo lo hablado: cifras, cambio, temas sin video y los que no salieron', async () => {
+    const hace = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+    mockHablado.mockResolvedValue({ temas: { semana: [], mes: [], anio: [] }, nombres: { a: 'Ana Ruiz' }, sesiones: [
+      { user_id: 'a', key_topics: ['Dinero'], commitments: ['Llamar al socio'], created_at: hace(1) }, { user_id: 'b', key_topics: ['Dinero', 'Familia y pareja'], created_at: hace(2) },
+      { user_id: 'a', key_topics: ['Dinero'], created_at: hace(9) },
+    ] });
+    mockPiezas.mockResolvedValue([pieza('publicada')]);
+    mockParams = { u: 'todo', p: 'semana' };
+    render(<Pantalla />);
+    expect(await screen.findByText('2 mentorías con 2 personas.')).toBeTruthy();
+    expect(screen.getByText(/^1 acuerdo y 0 preguntas abiertas\./)).toBeTruthy();
+    expect(await screen.findByText('2 mentorías con 2 personas. 1 más que la semana anterior.')).toBeTruthy();
+    expect(screen.getByText('1 mentoría con 1 persona. 1 más que la semana anterior. Sin video.')).toBeTruthy();
+    expect(screen.getByText('10 temas sin salir esta semana')).toBeTruthy();
+    expect(screen.queryByText(/Ana|socio/)).toBeNull();
+    fireEvent.press(screen.getByText('Año'));
+    expect(screen.getAllByText('3 mentorías con 2 personas.')).toHaveLength(2); // el total y Dinero
+  });
+  it('todo lo hablado: si no carga, no dice cero', async () => {
+    mockHablado.mockRejectedValue(new Error('red'));
+    mockParams = { u: 'todo' };
+    render(<Pantalla />);
+    expect(await screen.findByText(/No pudimos leer las mentorías/)).toBeTruthy();
+    expect(screen.queryByText(/Ninguna mentoría/)).toBeNull();
   });
   it('escribe los que faltan; si uno falla, conserva los anteriores y lo dice', async () => {
     mockCrear.mockResolvedValueOnce(pieza('propuesta')).mockRejectedValueOnce(new Error('IA'));

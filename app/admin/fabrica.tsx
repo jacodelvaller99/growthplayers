@@ -5,7 +5,7 @@
  */
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { Camino, ConectarClaude, Portada, VerPieza, VerTema } from '@/components/admin/contenido';
+import { Camino, ConectarClaude, Portada, TodoLoHablado, VerPieza, VerTema } from '@/components/admin/contenido';
 import { Lista, Paso } from '@/components/admin/paso';
 import { PrepararAnuncio, PrepararLunes, PrepararMentoria, VerHoja } from '@/components/admin/preparar';
 import { SESSION_TOPICS } from '@/data/sessionTopics';
@@ -14,11 +14,12 @@ import { HOJAS, PREGUNTA_LISTA, type Uso } from '@/lib/admin/fabricaLogic';
 
 export default function FabricaScreen() {
   const router = useRouter();
-  const { u, i, id } = useLocalSearchParams<{ u?: string; i?: string; id?: string }>();
+  const { u, i, id, p } = useLocalSearchParams<{ u?: string; i?: string; id?: string; p?: string }>();
   const completo = useFullPanel();
   const ir = (uso: string, n?: number) => router.push(`/admin/fabrica?u=${uso}${n == null ? '' : `&i=${n}`}` as never);
 
   if (!u) return <Portada />;
+  if (u === 'todo') return <TodoLoHablado inicial={p} />;
   if (u === 'camino') return <Camino />;
   if (u === 'claude' && completo) return <ConectarClaude />;
   if (u === 'pieza' && id) return <VerPieza key={id} id={id} />;
