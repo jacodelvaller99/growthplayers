@@ -77,23 +77,26 @@ export interface PeriodSummary {
   key_topics: string[] | null;
   emotional_tone: string | null;
   created_at: string;
+  commitments?: string[] | null;
+  unresolved_questions?: string[] | null;
 }
 
 /** Resúmenes de sesión de los últimos `days` días. Si no se pudo leer, lanza: «no hay» y «no cargó» no son lo mismo. */
 export async function leerResumenes(days: number, soloSesiones = false): Promise<PeriodSummary[]> {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   let q = mem.summaries()
-    .select('user_id,source_type,source_id,summary,key_topics,emotional_tone,created_at')
+    .select('user_id,source_type,source_id,summary,key_topics,emotional_tone,created_at,commitments,unresolved_questions')
     .gte('created_at', since);
   if (soloSesiones) q = q.in('source_type', ['plaud', 'mentorship']);
   const { data, error } = await q.order('created_at', { ascending: false }).limit(soloSesiones ? 1000 : 600);
   if (error) throw error;
   // Sesiones de Plaud de clientes sin cuenta: viven en plaud_imports (solo admin).
   // user_id = 'plaud:<nombre>' para que cuenten como clientes distintos.
-  const { data: loose } = await supa.from('plaud_imports')
+  const { data: loose, error: sinLeer } = await supa.from('plaud_imports')
     .select('client_label,plaud_summary,topics,recorded_at')
     .is('matched_user_id', null).eq('kind', 'session').not('topics', 'is', null)
     .gte('recorded_at', since).limit(300);
+  if (sinLeer) throw sinLeer;
   const extra: PeriodSummary[] = ((loose ?? []) as any[]).map((r) => ({
     user_id: `plaud:${r.client_label ?? 'sin nombre'}`,
     source_type: 'plaud',
@@ -125,6 +128,10 @@ export async function fetchLoHablado(): Promise<LoHablado> {
       .order('recorded_at', { ascending: false }).limit(1000),
     supa.from('mentorship_sessions').select('id,session_date').order('created_at', { ascending: false }).limit(1000),
   ]);
+  // Aquí se cuentan mentorías: una lectura a medias daría una cifra falsa.
+  if (grabadas.error || escritas.error) throw grabadas.error ?? escritas.error;
+  // Sin la lista de cuentas no se sabe cuáles son del equipo: se contarían como clientes.
+  if (!usuarios.length && resumenes.length) throw new Error('usuarios sin leer');
   const fecha = new Map<string, string>([
     ...((grabadas.data ?? []) as any[]).map((g): [string, string] => [g.plaud_file_id, g.recorded_at]),
     ...((escritas.data ?? []) as any[]).map((e): [string, string] => [e.id, e.session_date]),
@@ -136,6 +143,7 @@ export async function fetchLoHablado(): Promise<LoHablado> {
     .map((g): PeriodSummary => ({
       user_id: g.matched_user_id, source_type: 'plaud', source_id: g.plaud_file_id, summary: g.draft.summary ?? null,
       key_topics: g.draft.key_topics, emotional_tone: null, created_at: g.recorded_at,
+      commitments: g.draft.commitments, unresolved_questions: g.draft.questions,
     }));
   const sesiones = [...resumenes, ...sinAprobar].filter((r) => !internas.has(r.user_id))
     .map((r) => ({ ...r, created_at: fecha.get(r.source_id ?? '') ?? r.created_at }));

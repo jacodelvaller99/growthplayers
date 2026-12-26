@@ -22,7 +22,7 @@ import {
 import { HOJAS } from '@/lib/admin/fabricaLogic';
 import { perfilDe, temaDelAnuncio, temaDelLunes } from '@/lib/admin/prepararLogic';
 import { fetchLoHablado } from '@/lib/admin/queries';
-import { PERIODOS, type Periodo, type TemaHablado } from '@/lib/memoryLogic';
+import { conteoHablado, PERIODOS, type Conteo, type Periodo, type TemaHablado } from '@/lib/memoryLogic';
 import { logSilentError } from '@/lib/observability';
 
 export const RUTA = '/admin/fabrica';
@@ -74,6 +74,34 @@ export function cuantos(sesiones: { user_id: string }[]): string {
   return n === 1 ? '1 persona lo trajo este año.' : n ? `${n} personas lo trajeron este año.` : 'Todavía nadie lo ha traído a una mentoría.';
 }
 
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+/** «14 mentorías con 9 personas.» */
+const frase = (c: Conteo) => (c.mentorias ? `${plural(c.mentorias, 'mentoría', 'mentorías')} con ${plural(c.personas, 'persona', 'personas')}.` : 'Ninguna mentoría todavía.');
+const ANTERIOR: Record<Periodo, string> = { semana: 'la semana anterior', mes: 'el mes anterior', anio: '' };
+/** «3 más que la semana anterior.» Vacío si no hay con qué comparar. */
+function cambio(ahora: number, antes: number | null, periodo: Periodo): string {
+  if (antes == null) return '';
+  if (ahora === antes) return `Igual que ${ANTERIOR[periodo]}.`;
+  return `${Math.abs(ahora - antes)} ${ahora > antes ? 'más' : 'menos'} que ${ANTERIOR[periodo]}.`;
+}
+
+function Periodos({ valor, onChange }: { valor: Periodo; onChange: (p: Periodo) => void }) {
+  return (
+    <View style={s.periodos} accessibilityRole="tablist">
+      {PERIODOS.map(({ id }) => (
+        <Pressable
+          key={id}
+          onPress={() => onChange(id)}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: id === valor }}
+          style={[s.periodo, id === valor && s.periodoOn]}>
+          <Text style={[s.periodoText, id === valor && s.periodoTextOn]}>{NOMBRE[id]}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export function Portada() {
   const router = useRouter();
   const [hablado, , releer] = useCarga(fetchLoHablado, 'contenido.temas');
@@ -119,22 +147,13 @@ export function Portada() {
         </>
       ) : hablado === 'cargando' ? <Nota>Leyendo las mentorías…</Nota> : (
         <>
-          <View style={s.periodos} accessibilityRole="tablist">
-            {PERIODOS.map(({ id }) => (
-              <Pressable
-                key={id}
-                onPress={() => setPeriodo(id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: id === periodo }}
-                style={[s.periodo, id === periodo && s.periodoOn]}>
-                <Text style={[s.periodoText, id === periodo && s.periodoTextOn]}>{NOMBRE[id]}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <Periodos valor={periodo} onChange={setPeriodo} />
+          <Nota>{frase(conteoHablado(hablado.sesiones, periodo))}</Nota>
           {!temas.some((t) => t.de === periodo) && <Nota>{`Todavía no se repite un tema ${CUANDO[periodo]}. Mientras, estos.`}</Nota>}
           <Aparece key={periodo}>
             {temas.map((t, n) => <Tema key={t.topic} tema={t} lugar={n} onPress={() => ir(`tema&i=${SESSION_TOPICS.indexOf(t.topic)}`)} />)}
           </Aparece>
+          <Discreto label="Ver todo lo que se habló" onPress={() => ir(`todo&p=${periodo}`)} />
         </>
       )}
 
@@ -185,6 +204,49 @@ function Tema({ tema, lugar, onPress }: { tema: TemaHablado; lugar: number; onPr
   );
 }
 
+// ─── Todo lo que se habló ────────────────────────────────────────────────────
+export function TodoLoHablado({ inicial }: { inicial?: string }) {
+  const router = useRouter();
+  const [hablado, , releer] = useCarga(fetchLoHablado, 'contenido.todo');
+  const [piezas] = useCarga(fetchPiezas, 'contenido.piezas');
+  const [periodo, setPeriodo] = useState<Periodo>(PERIODOS.find((p) => p.id === inicial)?.id ?? 'semana');
+  if (hablado === 'cargando') return <Cargando texto="Leyendo las mentorías…" />;
+  if (hablado === 'error') {
+    return (
+      <Paso titulo="Todo lo que se habló.">
+        <Nota error>No pudimos leer las mentorías. Revisa tu conexión.</Nota>
+        <Discreto label="Intentar otra vez" onPress={releer} />
+      </Paso>
+    );
+  }
+  const c = conteoHablado(hablado.sesiones, periodo);
+  const sinVideo = (t: SessionTopic) => listo(piezas) && !piezas.some((p) => p.tema === t);
+  const abrir = (t: SessionTopic) => router.push(`${RUTA}?u=tema&i=${SESSION_TOPICS.indexOf(t)}` as never);
+  const callados = c.temas.filter((t) => !t.mentorias);
+  return (
+    <Paso texto titulo={c.mentorias ? frase(c) : `Ninguna mentoría ${CUANDO[periodo]}.`} detalle={cambio(c.mentorias, c.antes, periodo) || null}>
+      <Periodos valor={periodo} onChange={setPeriodo} />
+      {c.mentorias > 0 && (
+        <>
+          <Nota>{`${plural(c.acuerdos, 'acuerdo', 'acuerdos')} y ${plural(c.preguntas, 'pregunta abierta', 'preguntas abiertas')}. Una mentoría puede tocar varios temas.`}</Nota>
+          <Lista items={c.temas.filter((t) => t.mentorias).map((t) => ({
+            key: t.topic,
+            titulo: t.topic,
+            detalle: [frase(t), cambio(t.mentorias, t.antes, periodo), sinVideo(t.topic) && 'Sin video.'].filter(Boolean).join(' '),
+            onPress: () => abrir(t.topic),
+          }))} />
+          {c.sinTema > 0 && <Nota>{`${plural(c.sinTema, 'mentoría no tocó', 'mentorías no tocaron')} ninguno de los 12 temas.`}</Nota>}
+        </>
+      )}
+      {c.mentorias > 0 && callados.length > 0 && (
+        <Pliegue titulo={`${plural(callados.length, 'tema', 'temas')} sin salir ${CUANDO[periodo]}`}>
+          <Lista items={callados.map((t) => ({ key: t.topic, titulo: t.topic, onPress: () => abrir(t.topic) }))} />
+        </Pliegue>
+      )}
+    </Paso>
+  );
+}
+
 // ─── Un tema ─────────────────────────────────────────────────────────────────
 export function VerTema({ tema }: { tema: SessionTopic }) {
   const router = useRouter();
@@ -226,6 +288,17 @@ export function VerTema({ tema }: { tema: SessionTopic }) {
         { titulo: 'El guion para el lunes', detalle: HOJAS.lunes[hoja('lunes')]?.enLista, onPress: () => router.push(`${RUTA}?u=lunes&i=${hoja('lunes')}` as never) },
         { titulo: 'Un anuncio', detalle: `Para ${PERFILES[perfilDe(tema)]!.nombre.toLowerCase()}`, onPress: () => router.push(`${RUTA}?u=anuncio&i=${perfilDe(tema)}` as never) },
       ]} />
+      {lo && ids.length > 0 && (
+        <Pliegue titulo="Cuánto se ha hablado">
+          <Partes partes={[
+            ...PERIODOS.map(({ id }) => {
+              const t = conteoHablado(lo.sesiones, id).temas.find((x) => x.topic === tema)!;
+              return [NOMBRE[id], t.mentorias ? `${frase(t)} ${cambio(t.mentorias, t.antes, id)}`.trim() : 'No ha salido.'] as const;
+            }),
+            ...(listo(piezas) ? [['Videos', plural(piezas.filter((p) => p.tema === tema).length, 'video', 'videos')] as const] : []),
+          ]} />
+        </Pliegue>
+      )}
       {ids.length > 0 && (
         <Pliegue titulo="A quiénes les interesa">
           <Nota>Solo para el equipo. Cuando salga el video, mándaselo.</Nota>

@@ -309,6 +309,64 @@ export function temasHablados(
   };
   return { semana: tres(0), mes: tres(1), anio: tres(2) };
 }
+
+export interface Conteo { mentorias: number; personas: number }
+export interface ConteoHablado extends Conteo {
+  acuerdos: number;
+  preguntas: number;
+  /** Mentorías del periodo anterior del mismo largo. `null` en el año: no se lee más atrás. */
+  antes: number | null;
+  /** Los 12 temas, del más hablado al menos; los que no salieron van en cero. */
+  temas: (Conteo & { topic: SessionTopic; antes: number | null })[];
+  /** Mentorías que no tocaron ninguno de los 12 temas. */
+  sinTema: number;
+}
+
+type SesionContable = {
+  user_id: string; created_at: string; key_topics?: string[] | null;
+  commitments?: string[] | null; unresolved_questions?: string[] | null;
+};
+
+/** El día en Colombia: una mentoría de las 8 p. m. ya es «mañana» en UTC. */
+const diaDe = (f: string) => (f.length <= 10 ? f : new Date(new Date(f).getTime() - 5 * 3_600_000).toISOString().slice(0, 10));
+
+/**
+ * Cuánto se habló en las mentorías. Una persona en un día es UNA mentoría: la grabación
+ * y la ficha del mismo encuentro no se suman dos veces. Solo cifras, ningún texto.
+ */
+export function conteoHablado(sesiones: SesionContable[], periodo: Periodo, ahora = Date.now()): ConteoHablado {
+  const largo = PERIODOS.find((p) => p.id === periodo)!.dias * 86_400_000;
+  type Una = { quien: string; temas: Set<string>; acuerdos: number; preguntas: number };
+  const entre = (desde: number, hasta: number): Una[] => {
+    const por = new Map<string, Una>();
+    for (const r of sesiones) {
+      const t = new Date(r.created_at).getTime();
+      if (!(t > desde && t <= hasta)) continue;
+      // Sin cuenta, dos personas pueden llevar la misma etiqueta: ahí cada grabación cuenta aparte.
+      const k = `${r.user_id}|${r.user_id.startsWith('plaud:') ? r.created_at : diaDe(r.created_at)}`;
+      const una = por.get(k) ?? { quien: r.user_id, temas: new Set<string>(), acuerdos: 0, preguntas: 0 };
+      r.key_topics?.forEach((x) => una.temas.add(x));
+      una.acuerdos = Math.max(una.acuerdos, r.commitments?.length ?? 0);
+      una.preguntas = Math.max(una.preguntas, r.unresolved_questions?.length ?? 0);
+      por.set(k, una);
+    }
+    return [...por.values()];
+  };
+  const contar = (l: Una[]): Conteo => ({ mentorias: l.length, personas: new Set(l.map((x) => x.quien)).size });
+  const son = entre(ahora - largo, ahora);
+  const previas = periodo === 'anio' ? null : entre(ahora - 2 * largo, ahora - largo);
+  return {
+    ...contar(son),
+    acuerdos: son.reduce((n, x) => n + x.acuerdos, 0),
+    preguntas: son.reduce((n, x) => n + x.preguntas, 0),
+    antes: previas && previas.length,
+    temas: SESSION_TOPICS
+      .map((topic) => ({ topic, ...contar(son.filter((x) => x.temas.has(topic))), antes: previas && previas.filter((x) => x.temas.has(topic)).length }))
+      .sort((a, b) => b.mentorias - a.mentorias || b.personas - a.personas),
+    sinTema: son.filter((x) => !SESSION_TOPICS.some((t) => x.temas.has(t))).length,
+  };
+}
+
 /** Con menos clientes, un ejemplo de la clase deja reconocer a alguien. */
 export const BRIEF_MIN_CLIENTS = 3;
 
